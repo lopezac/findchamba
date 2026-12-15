@@ -1,0 +1,150 @@
+import { expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { act } from '../lib/actions'
+import { openDatabase } from '../lib/db'
+import { workspace } from '../lib/workspace'
+import { temporary } from './helpers'
+import { transitions, type Status } from '../lib/model'
+
+const manual = {
+  type: 'manual',
+  title: 'Test',
+  employer: 'Example',
+  notes: 'Keep',
+  url: '',
+} as const
+const event = (status: Status, attempt?: number, date = '2026-01-02') => ({
+  type: 'event' as const,
+  status,
+  job: 1,
+  attempt,
+  date,
+  key: crypto.randomUUID(),
+})
+it('upgrades populated version 1 and enforces both halves of a new attempt', () => {
+  const { db, file } = temporary(1)
+  act(db, manual)
+  db.$client.close()
+  const upgraded = openDatabase(file)
+  const sql = upgraded.$client
+  try {
+    expect(sql.pragma('user_version', { simple: true })).toBe(2)
+    expect(() => sql.exec("INSERT INTO application(job_id,first_key) VALUES(1,'orphan')")).toThrow()
+    expect(() => act(upgraded, event('Offer'))).toThrow(/transition/)
+    expect(workspace(upgraded).jobs[0]).toMatchObject({ notes: 'Keep', attempts: [] })
+    expect(sql.pragma('foreign_key_check')).toEqual([])
+  } finally {
+    sql.close()
+  }
+})
+it('executes the documented agent SQL, permits exact retries, and protects personal notes', () => {
+  const { db } = temporary()
+  act(db, manual)
+  const examples = [...readFileSync('AGENTS.md', 'utf8').matchAll(/```sql\n([\s\S]*?)\n```/g)].map(
+    (m) => m[1],
+  )
+  expect(examples).toHaveLength(3)
+  const execute = (n: number, values: Record<string, string | number>) =>
+    db.$client
+      .transaction(() => {
+        for (const statement of examples[n].split(';').filter((s) => s.trim()))
+          db.$client.prepare(statement).run(values)
+      })
+      .immediate()
+  const start = { key: crypto.randomUUID(), job: 1, status: 'Applied', date: '2026-01-02' }
+  const update = { ...start, key: crypto.randomUUID(), attempt: 1, latest: 1, status: 'Rejected' }
+  execute(0, start)
+  execute(0, start)
+  execute(1, update)
+  execute(1, update)
+  execute(2, { attempt: 1, job: 1, latest: 2 })
+  act(db, event('Interview', 1))
+  const state = workspace(db).jobs[0]
+  expect(state.notes).toBe('Keep')
+  expect(state.attempts[0].events).toMatchObject([
+    { status: 'Applied', origin: 'agent' },
+    { status: 'Rejected', undoneBy: 'agent' },
+    { status: 'Interview', origin: 'web' },
+  ])
+})
+it('checks chronology, real dates, latest-only undo, and replay through both paths', () => {
+  const { db } = temporary()
+  act(db, manual)
+  const first = event('Pending')
+  act(db, first)
+  act(db, first)
+  const applied = event('Applied', 1)
+  act(db, applied)
+  act(db, applied)
+  const sql = db.$client
+  const insert = sql.prepare(
+    "INSERT INTO application_event(application_id,action_key,occurred_on,status,origin) VALUES(1,?,?,?,'agent')",
+  )
+  const state = () => sql.prepare('SELECT * FROM application_state').get()
+  expect(() => act(db, event('Offer', 1, '2025-12-31'))).toThrow(/precedes/)
+  expect(() => insert.run('a', '2025-12-31', 'Offer')).toThrow(/precedes/)
+  expect(() => insert.run('b', '2026-02-30', 'Offer')).toThrow()
+  expect(() => insert.run('c', '2026-03-01', 'Applied')).toThrow()
+  expect(() => sql.exec("UPDATE application SET follow_up_on='2026-02-31'")).toThrow()
+  expect(() => act(db, { type: 'undo', id: 1 })).toThrow()
+  expect(() => sql.exec("UPDATE application_event SET status='Interview' WHERE id=2")).toThrow()
+  expect(() => sql.exec('DELETE FROM application_event')).toThrow()
+  expect(state()).toMatchObject({ status: 'Applied', applied_on: '2026-01-02' })
+  insert.run('agent1', '2026-01-03', 'Rejected')
+  insert.run('agent1', '2026-01-03', 'Rejected')
+  act(db, { type: 'undo', id: 3 })
+  expect(state()).toMatchObject({ status: 'Applied', applied_on: '2026-01-02' })
+  act(db, { type: 'undo', id: 2 })
+  expect(state()).toMatchObject({ status: 'Pending', applied_on: null })
+  act(db, { type: 'undo', id: 1 })
+  expect(state()).toMatchObject({ status: null, applied_on: null })
+  expect(workspace(db).jobs[0].attempts[0].events).toHaveLength(3)
+})
+it('exercises the transition matrix against SQLite', () => {
+  const { db } = temporary()
+  act(db, manual)
+  const paths = {
+    Untracked: [],
+    Pending: ['Pending'],
+    Applied: ['Applied'],
+    Interview: ['Applied', 'Interview'],
+    Offer: ['Applied', 'Offer'],
+    Rejected: ['Applied', 'Rejected'],
+    Withdrawn: ['Applied', 'Withdrawn'],
+  } as const
+  for (const [current, path] of Object.entries(paths)) {
+    for (const target of Object.keys(paths).slice(1) as Status[]) {
+      const run = () =>
+        db.$client.transaction(() => {
+          let id: number | undefined
+          for (const status of [...path, target]) {
+            act(db, event(status, id))
+            id ??= db.$client.prepare('select max(id) from application').pluck().get() as number
+          }
+        })()
+      const allowed: readonly Status[] = transitions[current as keyof typeof paths]
+      if (allowed.includes(target)) expect(run).not.toThrow()
+      else expect(run).toThrow(/transition/)
+    }
+  }
+})
+
+it('makes a consistent verified backup using the documented procedure while SQLite is open', async () => {
+  const { db, file } = temporary()
+  act(db, manual)
+  act(db, event('Applied'))
+  const script = readFileSync('AGENTS.md', 'utf8').split("\u003c\u003c'JS'\n")[1].split('\nJS\n')[0]
+  const { execFileSync } = await import('node:child_process')
+  const { dirname } = await import('node:path')
+  const copyPath = execFileSync(process.execPath, ['--input-type=module'], {
+    input: script,
+    encoding: 'utf8',
+    env: { ...process.env, HOME: dirname(file), FINDCHAMBA_DB: file },
+  }).trim()
+  const copy = openDatabase(copyPath)
+  try {
+    expect(workspace(copy)).toEqual(workspace(db))
+  } finally {
+    copy.$client.close()
+  }
+})

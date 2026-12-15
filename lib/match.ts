@@ -1,0 +1,157 @@
+import { type Posting, type Snapshot, type Evidence, split } from './model'
+
+const normalized = (s: string) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').trim()
+const names = new Intl.DisplayNames('en', { type: 'region', fallback: 'none' })
+const countries = new Map<string, string>()
+for (const a of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
+  for (const b of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
+    const label = names.of(a + b)
+    if (label) {
+      countries.set(normalized(label), a + b)
+      countries.set((a + b).toLowerCase(), a + b)
+    }
+  }
+}
+for (const [name, code] of Object.entries({
+  usa: 'US',
+  'u.s.': 'US',
+  'u.s.a.': 'US',
+  uk: 'GB',
+  brasil: 'BR',
+  mexico: 'MX',
+  'united states of america': 'US',
+}))
+  countries.set(name, code)
+
+const south = 'AR BO BR CL CO EC GF GY PE PY SR UY VE'
+const central = 'BZ CR GT HN NI PA SV'
+const latin = south + ' ' + central + ' CU DO HT MX PR'
+const regions: Record<string, string> = {
+  latam: latin,
+  'latin america': latin,
+  latinoamerica: latin,
+  'south america': south,
+  sudamerica: south,
+  'central america': central,
+  centroamerica: central,
+  americas: latin + ' US CA',
+  'north america': 'CA MX US',
+}
+const offsets: Record<string, number[]> = {
+  AR: [-3],
+  UY: [-3],
+  BR: [-2, -3, -4, -5],
+  CO: [-5],
+  PE: [-5],
+  MX: [-5, -6, -7, -8],
+  CL: [-3, -4, -6],
+  US: [-5, -6, -7, -8, -9, -10],
+  CA: [-3.5, -4, -5, -6, -7, -8],
+}
+export function eligibility(country: string, locations: string[], zones?: number[]) {
+  const code = countries.get(normalized(country))
+  const matches = locations.map((label) => {
+    const key = normalized(label).replace(/[- ]only$/, '')
+    if (
+      ['worldwide', 'anywhere', 'global', 'world', 'anywhere in the world'].includes(key) ||
+      key === normalized(country)
+    )
+      return true
+    if (!code) return null
+    if (Object.hasOwn(regions, key)) return regions[key].split(' ').includes(code)
+    if (
+      ['emea', 'europe', 'asia', 'apac', 'africa', 'eu', 'oceania'].includes(key) &&
+      latin.split(' ').includes(code)
+    )
+      return false
+    return countries.has(key) ? countries.get(key) === code : null
+  })
+  if (matches.length && matches.every((v) => v === false)) return false
+  if (zones?.length) {
+    if (!code || !offsets[code]) return null
+    if (!offsets[code].some((zone) => zones.includes(zone))) return false
+  }
+  return matches.includes(true) ? true : null
+}
+
+export function requiredYears(text: string) {
+  const matches = text.matchAll(
+    /\b(\d{1,2})(?:\s*[-–]\s*\d+)?\+?\s*(?:years?|yrs?|años?)\s*(?:of |de |['’] )?(?:[\w+-]+ ){0,3}(?:experience|experiencia)\b/gi,
+  )
+  const values = []
+  for (const match of matches) {
+    const context =
+      text
+        .slice(Math.max(0, match.index - 40), match.index)
+        .split(/[.!?;\n]/)
+        .at(-1) ?? ''
+    if (
+      /\b(our|company|team|combined|preferred|optional|we have)\b/i.test(context) ||
+      /^\s*(?:is )?(preferred|desirable|optional|a plus)/i.test(
+        text.slice(match.index + match[0].length),
+      )
+    )
+      continue
+    values.push(Number(match[1]))
+  }
+  return values.length ? Math.max(...values) : null
+}
+function level(s: string) {
+  if (/\b(semi[ -]senior|mid(?:dle|weight)?|intermediate)\b/i.test(s)) return 'Mid-level'
+  if (/\b(junior|jr|entry|intern|trainee)\b/i.test(s)) return 'Junior'
+  if (/\b(lead|principal|staff)\b/i.test(s)) return 'Lead'
+  if (/\b(senior|sr)\b/i.test(s)) return 'Senior'
+  return ['Manager', 'Director', 'Executive'].find((l) => s.toLowerCase().includes(l.toLowerCase()))
+}
+function contains(text: string, word: string) {
+  const escaped = word.replace(/[.*+?^$()|[\]\\]/g, '\\$&')
+  return new RegExp('(?<![\\p{L}\\d])' + escaped + '(?![\\p{L}\\d])', 'iu').test(text)
+}
+
+export function match(p: Posting, { profile, criteria: c }: Snapshot, at: number): Evidence | null {
+  const role = split(c.roles).find((r) => normalized(p.title).includes(normalized(r)))
+  if (!role) return null
+  const text = [p.title, p.description, ...(p.tags ?? [])].join(' ')
+  if (split(c.exclude).some((word) => contains(text + ' ' + p.employer, word))) return null
+  const reasons = ['Title contains “' + role + '”']
+  const unknown: string[] = []
+  const eligible = eligibility(profile.country, p.location, p.offsets)
+  if (c.eligible && eligible === false) return null
+  if (eligible === null) unknown.push('Location eligibility')
+  else reasons.push((eligible ? 'Eligible in ' : 'Restricted in ') + profile.country)
+  if (!p.arrangement) unknown.push('Work arrangement')
+  else if (c.arrangement !== 'Any' && c.arrangement !== p.arrangement) return null
+  else reasons.push(p.arrangement)
+  const levels = (p.seniority?.length ? p.seniority : [p.title]).map(level).filter(Boolean)
+  if (!levels.length) unknown.push('Seniority')
+  else if (c.level !== 'Any' && !levels.includes(c.level)) return null
+  else reasons.push(levels.join(' / '))
+  if (!p.posted) unknown.push('Posting date')
+  else {
+    const days = Math.max(0, (at - p.posted) / 86400000)
+    if (c.days !== null && days > c.days) return null
+    reasons.push(Math.floor(days) + ' days old at search')
+  }
+  const minimum = requiredYears(p.description)
+  if (minimum === null) unknown.push('Required experience')
+  else {
+    if (c.experience && profile.years !== null && profile.years < minimum) return null
+    reasons.push('Experience: ' + minimum + '+ years')
+  }
+  const requested = split(c.technologies)
+  const found = requested.filter((skill) => contains(text, skill))
+  if (requested.length && !found.length) {
+    if (p.tags?.length || p.description.trim()) return null
+    unknown.push('Technologies')
+  }
+  const existing = split(profile.skills)
+  const mentioned = [...existing, ...split(profile.languages)].filter((skill) =>
+    contains(text, skill),
+  )
+  if (mentioned.length) reasons.push('Matches your profile: ' + mentioned.join(', '))
+  if (found.length) reasons.push('Technologies: ' + found.join(', '))
+  const gaps = found.filter(
+    (skill) => !existing.some((have) => normalized(have) === normalized(skill)),
+  )
+  return { reasons, unknown, gaps }
+}
