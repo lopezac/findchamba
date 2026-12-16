@@ -45,6 +45,38 @@ globalThis.fetch = async (input, init) => {
       })
     }
     case 'himalayas.app':
+      if (url.searchParams.get('q') === 'software engineer') {
+        const roles = [
+          ['Software Engineer, API', 'River Labs'],
+          ['Software Engineer, Data', 'Summit'],
+          ['Software Engineer, Mobile', 'Cobalt'],
+          ['Senior Software Engineer', 'Beacon'],
+          ['Platform Software Engineer', 'Cedar Labs'],
+          ['Frontend Software Engineer', 'Northwind'],
+          ['Full-Stack Software Engineer (Python / React)', 'Example Software Group'],
+        ]
+        return Response.json({
+          jobs:
+            url.searchParams.get('page') === '1'
+              ? roles.map(([title, companyName], i) => ({
+                  title,
+                  companyName,
+                  guid: 'software-' + i,
+                  applicationLink: 'https://example.org/software/' + i,
+                  description: '3 years of experience with Python and React',
+                  seniority: ['Mid-level'],
+                  locationRestrictions:
+                    i === roles.length - 1
+                      ? [
+                          'Argentina',
+                          ...Array.from({ length: 47 }, (_, n) => 'Example region ' + (n + 1)),
+                        ]
+                      : ['Argentina'],
+                  timezoneRestrictions: [-8, -7, -6, -5, -4, -3, -2],
+                }))
+              : [],
+        })
+      }
       return Response.json({
         jobs:
           url.searchParams.get('page') === '1'
@@ -60,6 +92,20 @@ globalThis.fetch = async (input, init) => {
             : [],
       })
     case 'www.getonbrd.com':
+      if (['fullstack', 'full stack', 'full-stack'].includes(url.searchParams.get('query'))) {
+        const spelling = url.searchParams.get('query')
+        const listing = (id, title) => ({
+          id,
+          attributes: { title, company: { data: { attributes: { name: companyName } } } },
+          links: { public_url: 'https://example.org/jobs/' + id },
+        })
+        const shared = listing('web', 'Fullstack Developer')
+        if (spelling === 'full stack')
+          return Response.json({ data: [shared, listing('mobile', 'Full Stack Engineer')] })
+        if (spelling === 'full-stack')
+          return Response.json({ data: [listing('platform', 'Full-Stack Engineer')] })
+        return Response.json({ data: [shared] })
+      }
       if (url.searchParams.get('query') === 'backend engineer' && !failed) {
         failed = true
         return new Response(null, { status: 503 })
@@ -91,6 +137,25 @@ globalThis.fetch = async (input, init) => {
           },
         ],
       })
+    // The shared feeds stay empty so other journeys keep their counts.
+    case 'remotive.com':
+      return Response.json({ 'job-count': 0, jobs: [] })
+    case 'remoteok.com':
+      return Response.json([{ legal: 'Synthetic API notice' }])
+    case 'api.lever.co':
+      if (!url.pathname.endsWith('/example')) return new Response(null, { status: 404 })
+      return Response.json([
+        {
+          id: 'integration-1',
+          text: 'Integration Engineer',
+          hostedUrl: 'https://jobs.lever.co/example/integration-1',
+          categories: { location: 'LATAM', commitment: 'Full-time' },
+          workplaceType: 'remote',
+          descriptionPlain: '2 years of experience with Go',
+        },
+      ])
+    case 'boards-api.greenhouse.io':
+      return new Response(null, { status: 404 })
     default:
       throw new Error('Unexpected external request')
   }

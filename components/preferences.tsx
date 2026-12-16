@@ -1,68 +1,85 @@
-import { useState, type FormEvent } from 'react'
+import { useId, useState, type FormEvent } from 'react'
 import { MapPin } from 'lucide-react'
-import {
-  arrangements,
-  experienceLimit,
-  levels,
-  settingsSchema,
-  type Preferences as JobPreferences,
-  type Profile,
-} from '@/lib/model'
-import { Autofill } from './autofill'
+import { profileSchema, type Profile } from '@/lib/model'
+import { ApiKey, Autofill, useApiKey } from './autofill'
 import { Modal, type Send } from './common'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
 
-function Checkboxes<T extends string>({
-  options,
-  selected,
-  onChange,
-}: {
-  options: readonly T[]
-  selected: T[]
-  onChange: (values: T[]) => void
-}) {
-  return options.map((option) => (
-    <label className="check" key={option}>
-      <input
-        type="checkbox"
-        checked={selected.includes(option)}
-        onChange={(e) =>
-          onChange(
-            e.target.checked ? [...selected, option] : selected.filter((value) => value !== option),
-          )
-        }
-      />
-      {option}
-    </label>
-  ))
-}
+const tabs = { profile: 'Profile', key: 'API key' } as const
+type Tab = keyof typeof tabs
+const order = Object.keys(tabs) as Tab[]
 
-export function Preferences({
+export function Settings({
   initial,
   send,
   close,
 }: {
-  initial: { profile: Profile; preferences: JobPreferences }
+  initial: { profile: Profile }
   send: Send
   close: () => void
 }) {
+  const id = useId()
+  const [tab, setTab] = useState<Tab>('profile')
+  // Return to the CV upload after saving a key requested from Autofill.
+  const [resume, setResume] = useState(false)
+  const [status, setStatus] = useApiKey()
   const [profile, update] = useState(initial.profile)
-  const [preferences, setPreferences] = useState(initial.preferences)
   const [error, setError] = useState('')
   const [reading, setReading] = useState(false)
-  const automatic = experienceLimit(profile.years, null)
-  const change = (patch: Partial<JobPreferences>) => setPreferences({ ...preferences, ...patch })
+  function select(next: Tab, focus = false) {
+    setTab(next)
+    setResume(false)
+    if (focus) document.getElementById(id + next)?.focus()
+  }
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    const result = settingsSchema.safeParse({ profile, preferences })
+    const result = profileSchema.safeParse(profile)
     if (!result.success) return setError(result.error.issues[0].message)
     setError('')
-    if (await send({ type: 'profile', ...result.data })) close()
+    if (await send({ type: 'profile', profile: result.data })) close()
   }
   return (
-    <Modal title="Preferences" close={close}>
-      <div className="preferences">
+    <Modal title="Settings" close={close}>
+      <div
+        role="tablist"
+        aria-label="Settings"
+        className="settings-tabs"
+        onKeyDown={(e) => {
+          const index = order.indexOf(tab)
+          const moves: Record<string, number> = {
+            ArrowRight: index + 1,
+            ArrowLeft: index - 1,
+            Home: 0,
+            End: order.length - 1,
+          }
+          if (!(e.key in moves) || reading) return
+          e.preventDefault()
+          select(order[(moves[e.key] + order.length) % order.length], true)
+        }}
+      >
+        {order.map((name) => (
+          <button
+            key={name}
+            id={id + name}
+            role="tab"
+            aria-selected={tab === name}
+            aria-controls={id + name + '-panel'}
+            tabIndex={tab === name ? 0 : -1}
+            disabled={reading && tab !== name}
+            onClick={() => select(name)}
+          >
+            {tabs[name]}
+          </button>
+        ))}
+      </div>
+      <div
+        className="settings-panel"
+        role="tabpanel"
+        id={id + 'profile-panel'}
+        aria-labelledby={id + 'profile'}
+        hidden={tab !== 'profile'}
+      >
         <Autofill
           profile={profile}
           update={(draft) => {
@@ -71,9 +88,14 @@ export function Preferences({
           }}
           busy={reading}
           setBusy={setReading}
+          status={status}
+          reject={(rejected) => setStatus((current) => ({ ...current, rejected }))}
+          openKey={() => {
+            setTab('key')
+            setResume(true)
+          }}
         />
-
-        <form id="preferences" aria-label="Preferences" onSubmit={save}>
+        <form id="profile" aria-label="Profile" onSubmit={save}>
           <fieldset
             className="grid min-w-0 items-start gap-y-3 gap-x-6 md:grid-cols-2"
             disabled={reading}
@@ -94,15 +116,12 @@ export function Preferences({
               <small>We hide jobs that rule out your country.</small>
             </label>
             <label>
-              Target roles
+              Languages
               <Input
-                required
-                aria-label="Target roles"
-                placeholder="e.g. Backend, Back-end"
-                value={preferences.roles}
-                onChange={(e) => change({ roles: e.target.value })}
+                placeholder="Spanish, English"
+                value={profile.languages}
+                onChange={(e) => update({ ...profile, languages: e.target.value })}
               />
-              <small>Separate up to five roles or spellings with commas.</small>
             </label>
             <label>
               Existing skills
@@ -112,25 +131,6 @@ export function Preferences({
                 onChange={(e) => update({ ...profile, skills: e.target.value })}
               />
             </label>
-            <label>
-              Languages
-              <Input
-                placeholder="Spanish, English"
-                value={profile.languages}
-                onChange={(e) => update({ ...profile, languages: e.target.value })}
-              />
-            </label>
-            <fieldset>
-              <legend className="text-[13px] font-semibold">Work arrangement</legend>
-              <small>Leave unchecked to include all arrangements.</small>
-              <div className="flex flex-wrap gap-x-5 gap-y-2 mt-2">
-                <Checkboxes
-                  options={arrangements}
-                  selected={preferences.arrangements}
-                  onChange={(arrangements) => change({ arrangements })}
-                />
-              </div>
-            </fieldset>
             <label>
               Years of experience
               <Input
@@ -148,65 +148,41 @@ export function Preferences({
                 }
               />
             </label>
-            <fieldset className="md:col-span-2">
-              <legend className="text-[13px] font-semibold">Experience required by the job</legend>
-              <div className="grid grid-cols-2 gap-3 mt-2 items-end md:grid-cols-3">
-                <label className="text-xs text-secondary">
-                  Minimum years
-                  <Input
-                    type="number"
-                    min={0}
-                    max={100}
-                    placeholder="0"
-                    value={preferences.minYears ?? ''}
-                    onChange={(e) =>
-                      change({ minYears: e.target.value === '' ? null : e.target.valueAsNumber })
-                    }
-                  />
-                </label>
-                <label className="text-xs text-secondary">
-                  Maximum years
-                  <Input
-                    type="number"
-                    min={0}
-                    max={100}
-                    placeholder={automatic === null ? 'No limit' : String(automatic)}
-                    value={preferences.maxYears ?? ''}
-                    onChange={(e) =>
-                      change({ maxYears: e.target.value === '' ? null : e.target.valueAsNumber })
-                    }
-                  />
-                </label>
-                <small className="col-span-2 md:col-span-1 md:pb-0.5">
-                  The maximum defaults to your experience rounded up.
-                </small>
-              </div>
-            </fieldset>
-            <fieldset className="md:col-span-2">
-              <legend className="text-[13px] font-semibold">Seniority titles</legend>
-              <small>Select one or more. Leave blank for any level.</small>
-              <div className="grid grid-cols-2 md:grid-cols-5 gap-2 mt-2">
-                <Checkboxes
-                  options={levels}
-                  selected={preferences.levels}
-                  onChange={(levels) => change({ levels })}
-                />
-              </div>
-            </fieldset>
           </fieldset>
         </form>
       </div>
-      {error && (
-        <p className="mt-4" role="alert">
-          {error}
-        </p>
+      {tab === 'key' && (
+        <div
+          className="settings-panel"
+          role="tabpanel"
+          id={id + 'key-panel'}
+          aria-labelledby={id + 'key'}
+        >
+          <ApiKey
+            status={status}
+            focus={resume}
+            update={(provider) => {
+              setStatus({ provider })
+              if (resume && provider) select('profile')
+            }}
+          />
+        </div>
       )}
-      <div className="mt-4 flex items-center justify-between gap-3 border-t border-line pt-3">
-        <p className="text-[13px] max-sm:hidden">Applies to all new and saved searches.</p>
-        <Button form="preferences" type="submit" className="max-sm:w-full" disabled={reading}>
-          Save preferences
-        </Button>
-      </div>
+      {tab === 'profile' && (
+        <>
+          {error && (
+            <p className="mt-4" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="mt-4 flex items-center justify-between gap-3 border-t border-line pt-3">
+            <p className="text-[13px] max-sm:hidden">Applies to all new searches.</p>
+            <Button form="profile" type="submit" className="max-sm:w-full" disabled={reading}>
+              Save profile
+            </Button>
+          </div>
+        </>
+      )}
     </Modal>
   )
 }

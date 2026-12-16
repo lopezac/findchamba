@@ -2,18 +2,8 @@ import { asc, desc } from 'drizzle-orm'
 import type { DB } from './db'
 import { expire } from './db'
 import { settings } from './actions'
-import {
-  jobs,
-  listings,
-  attempts,
-  events,
-  runs,
-  results,
-  searches,
-  sources,
-  support,
-} from './tables'
-import { codes, criteriaSchema } from './model'
+import { jobs, listings, attempts, events, runs, results, sources, support } from './tables'
+import { codes } from './model'
 
 function groupBy<T>(items: T[], key: (item: T) => number) {
   const map = new Map<number, T[]>()
@@ -86,12 +76,6 @@ export function workspace(db: DB) {
     )
     return {
       ...settings(db),
-      searches: db
-        .select()
-        .from(searches)
-        .orderBy(searches.id)
-        .all()
-        .map((s) => ({ ...s, criteria: criteriaSchema.parse(s.criteria) })),
       runs: db
         .select()
         .from(runs)

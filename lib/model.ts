@@ -1,9 +1,75 @@
 import { z } from 'zod'
 
-export const providers = { himalayas: 'Himalayas', getonboard: 'Get on Board', jobicy: 'Jobicy' }
-export const codes = ['himalayas', 'getonboard', 'jobicy'] as const
+// Add providers only at the end: a code's position plus one is its database id.
+export const codes = [
+  'himalayas',
+  'getonboard',
+  'jobicy',
+  'remotive',
+  'remoteok',
+  'greenhouse',
+  'lever',
+  'ashby',
+  'workable',
+] as const
 export type Code = (typeof codes)[number]
+export const providers: Record<Code, string> = {
+  himalayas: 'Himalayas',
+  getonboard: 'Get on Board',
+  jobicy: 'Jobicy',
+  remotive: 'Remotive',
+  remoteok: 'Remote OK',
+  greenhouse: 'Greenhouse',
+  lever: 'Lever',
+  ashby: 'Ashby',
+  workable: 'Workable',
+}
 export const providerId = (code: Code) => codes.indexOf(code) + 1
+// Career page platforms list the openings of one employer per board.
+export const careerCodes = ['greenhouse', 'lever', 'ashby', 'workable'] as const
+export type CareerCode = (typeof careerCodes)[number]
+export const isCareer = (code: Code): code is CareerCode =>
+  (careerCodes as readonly Code[]).includes(code)
+export const jobBoards = codes.filter((code) => !isCareer(code))
+export const maxCareerPages = 100
+export type CareerPage = { code: CareerCode; board: string }
+const careerHosts: Record<CareerCode, RegExp> = {
+  greenhouse: /^(?:job-)?boards\.greenhouse\.io$/,
+  lever: /^jobs\.lever\.co$/,
+  ashby: /^jobs\.ashbyhq\.com$/,
+  workable: /^apply\.workable\.com$/,
+}
+/** Reads a careers page or job link, such as https://jobs.lever.co/example. */
+export function careerPage(link: string): CareerPage | null {
+  let url: URL
+  try {
+    url = new URL(/^https?:\/\//i.test(link) ? link : 'https://' + link)
+  } catch {
+    return null
+  }
+  const code = careerCodes.find((c) => careerHosts[c].test(url.hostname))
+  const path = url.pathname.split('/')[1]
+  // Embedded Greenhouse boards name the board in a parameter.
+  const board = path === 'embed' ? url.searchParams.get('for') : path
+  return code && board && /^[a-z\d][\w.-]{0,99}$/i.test(board) ? { code, board } : null
+}
+/** Career pages are separated by lines, spaces or commas. Repeated boards count once. */
+export function careerPages(text: string) {
+  const pages = new Map<string, CareerPage>()
+  const invalid: string[] = []
+  for (const link of text.split(/[\s,]+/).filter(Boolean)) {
+    const page = careerPage(link)
+    const key = page ? page.code + ':' + page.board.toLowerCase() : ''
+    if (!page) invalid.push(link)
+    else if (!pages.has(key)) pages.set(key, page)
+  }
+  return { pages: [...pages.values()], invalid }
+}
+/** Selected sources with something to search. A career platform needs at least one page. */
+export function activeSources(search: { sources: readonly Code[]; careerPages?: string }) {
+  const { pages } = careerPages(search.careerPages ?? '')
+  return search.sources.filter((code) => !isCareer(code) || pages.some((p) => p.code === code))
+}
 export const levels = [
   'Trainee',
   'Entry-level',
@@ -18,7 +84,8 @@ export const levels = [
 ] as const
 export const arrangements = ['Remote', 'Hybrid', 'On-site'] as const
 export const transitions = {
-  Untracked: ['Pending', 'Applied'],
+  Untracked: ['Applied'],
+  // Attempts started before schema version 3 may still be Pending.
   Pending: ['Applied'],
   Applied: ['Interview', 'Rejected', 'Offer', 'Withdrawn'],
   Interview: ['Offer', 'Rejected', 'Withdrawn'],
@@ -41,6 +108,12 @@ export const split = (s: string) =>
     .split(',')
     .map((v) => v.trim())
     .filter(Boolean)
+export function roleSpelling(value: string, separator: '' | ' ' | '-') {
+  return value
+    .toLowerCase()
+    .replace(/\b(front|back)[\s\p{Pd}]*end\b/gu, `$1${separator}end`)
+    .replace(/\bfull[\s\p{Pd}]*stack\b/gu, `full${separator}stack`)
+}
 export const profileSchema = z.object({
   country: required('Country'),
   skills: words,
@@ -48,11 +121,13 @@ export const profileSchema = z.object({
   years: z.number().min(0, 'Experience cannot be negative').max(100).nullable(),
 })
 const bound = z.int().min(0).max(100).nullable()
+export const maxTargetRoles = 6
 export const preferencesSchema = z.object({
-  roles: required('Target role').refine(
-    (v) => split(v).length > 0 && split(v).length <= 5,
-    'Enter one to five target roles',
-  ),
+  roles: required('Target role').refine((v) => {
+    const count = split(v).length
+    return count > 0 && count <= maxTargetRoles
+  }, `Enter 1 to ${maxTargetRoles} target roles`),
+  exclude: words,
   arrangements: z
     .array(z.enum(arrangements))
     .max(arrangements.length)
@@ -63,42 +138,66 @@ export const preferencesSchema = z.object({
     .refine((v) => new Set(v).size === v.length),
   minYears: bound,
   maxYears: bound,
+  careerPages: z
+    .string()
+    .trim()
+    .max(20000)
+    .superRefine((text, ctx) => {
+      const { pages, invalid } = careerPages(text)
+      if (invalid.length)
+        ctx.addIssue({
+          code: 'custom',
+          message:
+            'Not a Greenhouse, Lever, Ashby or Workable career page: ' + invalid[0].slice(0, 80),
+        })
+      else if (pages.length > maxCareerPages)
+        ctx.addIssue({ code: 'custom', message: `Enter up to ${maxCareerPages} career pages` })
+    })
+    .default(''),
 })
 export type Preferences = z.infer<typeof preferencesSchema>
 export type Profile = z.infer<typeof profileSchema>
 export function experienceLimit(years: number | null, maxYears: number | null) {
   return maxYears ?? (years === null ? null : Math.ceil(years))
 }
-export const settingsSchema = z
-  .object({ profile: profileSchema, preferences: preferencesSchema })
-  .refine(
-    ({ profile, preferences }) => {
-      const max = experienceLimit(profile.years, preferences.maxYears)
-      return max === null || (preferences.minYears ?? 0) <= max
-    },
-    { message: 'Maximum years must be at least the minimum.', path: ['preferences', 'maxYears'] },
-  )
+export const rangeMessage = 'Maximum years must be at least the minimum.'
+// A blank maximum falls back to the experience in the profile.
+export function validRange(
+  years: number | null,
+  { minYears, maxYears }: Pick<Preferences, 'minYears' | 'maxYears'>,
+) {
+  const max = experienceLimit(years, maxYears)
+  return max === null || (minYears ?? 0) <= max
+}
+const sourceMessage = 'Select at least one source'
 export const criteriaSchema = z.object({
-  technologies: words,
-  exclude: words,
   days: z.int().min(1).max(3650).nullable(),
   sources: z
     .array(z.enum(codes))
-    .min(1, 'Select at least one source')
-    .max(3)
+    .min(1, sourceMessage)
+    .max(codes.length)
     .refine((v) => new Set(v).size === v.length),
 })
 export type Criteria = z.infer<typeof criteriaSchema>
+// Discover sends target roles and every filter together and keeps them for the next search.
+export const searchSchema = z
+  .object({ ...criteriaSchema.shape, ...preferencesSchema.shape })
+  .refine((search) => activeSources(search).length > 0, {
+    message: sourceMessage,
+    path: ['sources'],
+  })
+  .refine((search) => validRange(null, search), { message: rangeMessage, path: ['maxYears'] })
+export type Search = z.infer<typeof searchSchema>
 export const emptyPreferences: Preferences = {
   roles: '',
+  exclude: '',
   arrangements: [],
   levels: [],
   minYears: null,
   maxYears: null,
+  careerPages: '',
 }
 export const defaults: Criteria = {
-  technologies: '',
-  exclude: '',
   days: null,
   sources: [...codes],
 }
@@ -107,20 +206,28 @@ export const emptyProfile: Profile = { country: '', skills: '', years: null, lan
 type SingleArrangement = { arrangement: 'Any' | (typeof arrangements)[number] }
 type LegacyPreferences = SingleArrangement & {
   roles: string
+  exclude: string
   level: 'Any' | (typeof levels)[number]
   eligible: boolean
   experience: boolean
 }
-export type StoredPreferences = Criteria &
-  (Preferences | (Omit<Preferences, 'arrangements'> & SingleArrangement) | LegacyPreferences)
+// Older snapshots may also require one of several desired technologies.
+export type StoredPreferences = Criteria & { technologies?: string } & (
+    Preferences | (Omit<Preferences, 'arrangements'> & SingleArrangement) | LegacyPreferences
+  )
 function selectedArrangements(input: StoredPreferences): Preferences['arrangements'] {
   if ('arrangements' in input) return input.arrangements
   return input.arrangement === 'Any' ? [] : [input.arrangement]
 }
+// Target roles stay blank until the first search. Older preferences have no career pages.
+const storedPreferences = preferencesSchema.extend({
+  roles: z.string(),
+  careerPages: z.string().default(''),
+})
 export function readPreferences(input: StoredPreferences): Preferences {
   const arrangements = selectedArrangements(input)
-  if ('levels' in input) return preferencesSchema.parse({ ...input, arrangements })
-  const { roles, level } = input
+  if ('levels' in input) return storedPreferences.parse({ ...input, arrangements })
+  const { roles, exclude, level } = input
   const selected: Preferences['levels'] =
     level === 'Any'
       ? []
@@ -129,7 +236,7 @@ export function readPreferences(input: StoredPreferences): Preferences {
         : level === 'Mid-level'
           ? ['Mid-level', 'Semi-senior']
           : [level]
-  return { ...emptyPreferences, roles, arrangements, levels: selected }
+  return { ...emptyPreferences, roles, exclude, arrangements, levels: selected }
 }
 export type Snapshot = { name: string; profile: Profile; criteria: StoredPreferences }
 export function runFilters({ profile, criteria }: Snapshot) {
@@ -146,26 +253,16 @@ export function runFilters({ profile, criteria }: Snapshot) {
     maxYears: experienceLimit(profile.years, criteria.maxYears),
   }
 }
-export type Saved = { id: number; name: string; criteria: Criteria }
-const notes = z.string().max(20000)
 export const command = z.discriminatedUnion('type', [
-  settingsSchema.safeExtend({ type: z.literal('profile') }),
-  z.object({
-    type: z.literal('save'),
-    id: id.optional(),
-    name: required('Search name'),
-    criteria: criteriaSchema,
-  }),
-  z.object({ type: z.literal('adhoc'), criteria: criteriaSchema }),
-  z.object({ type: z.literal('run'), id: id.optional() }),
-  z.object({ type: z.literal('repeat'), id, failedOnly: z.boolean() }),
+  z.object({ type: z.literal('profile'), profile: profileSchema }),
+  z.object({ type: z.literal('adhoc'), criteria: searchSchema }),
+  z.object({ type: z.literal('retry'), id }),
   z.object({ type: z.literal('cancel'), batch: z.uuid() }),
   z.strictObject({
     type: z.literal('review'),
     id,
     view: z.boolean().optional(),
     dismissed: z.boolean().optional(),
-    notes: notes.optional(),
   }),
   z.object({
     type: z.literal('event'),
@@ -173,10 +270,10 @@ export const command = z.discriminatedUnion('type', [
     attempt: id.optional(),
     key: z.uuid(),
     date: z.iso.date(),
-    status: z.enum(['Pending', 'Applied', 'Interview', 'Offer', 'Rejected', 'Withdrawn']),
+    status: z.enum(['Applied', 'Interview', 'Offer', 'Rejected', 'Withdrawn']),
   }),
   z.object({ type: z.literal('undo'), id }),
-  z.object({ type: z.literal('details'), id, notes, followUp: z.iso.date().nullable() }),
+  z.object({ type: z.literal('details'), id, followUp: z.iso.date().nullable() }),
 ])
 export type Command = z.infer<typeof command>
 export type Facts = {

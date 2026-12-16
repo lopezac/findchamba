@@ -1,18 +1,20 @@
 import { expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { act } from '../lib/actions'
-import { openDatabase, type DB } from '../lib/db'
+import { migrations, openDatabase, type DB } from '../lib/db'
 import { jobs } from '../lib/tables'
 import { workspace } from '../lib/workspace'
 import { temporary } from './helpers'
-import { transitions, type Status } from '../lib/model'
+import { transitions, type Command, type Status } from '../lib/model'
 
 function seedJob(db: DB) {
-  db.insert(jobs).values({ discovered: 1, notes: 'Keep' }).run()
+  db.insert(jobs).values({ discovered: 1 }).run()
 }
-const event = (status: Status, attempt?: number, date = '2026-01-02') => ({
-  type: 'event' as const,
-  status,
+type Event = Extract<Command, { type: 'event' }>
+// The cast lets tests send statuses the web app never offers, such as Pending.
+const event = (status: Status, attempt?: number, date = '2026-01-02'): Event => ({
+  type: 'event',
+  status: status as Event['status'],
   job: 1,
   attempt,
   date,
@@ -25,16 +27,45 @@ it('upgrades populated version 1 and enforces both halves of a new attempt', () 
   const upgraded = openDatabase(file)
   const sql = upgraded.$client
   try {
-    expect(sql.pragma('user_version', { simple: true })).toBe(2)
+    expect(sql.pragma('user_version', { simple: true })).toBe(migrations.length)
     expect(() => sql.exec("INSERT INTO application(job_id,first_key) VALUES(1,'orphan')")).toThrow()
     expect(() => act(upgraded, event('Offer'))).toThrow(/transition/)
-    expect(workspace(upgraded).jobs[0]).toMatchObject({ notes: 'Keep', attempts: [] })
+    expect(workspace(upgraded).jobs[0]).toMatchObject({ attempts: [] })
     expect(sql.pragma('foreign_key_check')).toEqual([])
   } finally {
     sql.close()
   }
 })
-it('executes the documented agent SQL, permits exact retries, and protects personal notes', () => {
+it('upgrades version 2 by removing notes and letting a Pending attempt reach Applied', () => {
+  const { db, file } = temporary(2)
+  seedJob(db)
+  db.$client.exec(`BEGIN;
+    UPDATE job SET notes='Call back';
+    INSERT INTO application(job_id,first_key,notes) VALUES(1,'legacy','Meet team');
+    INSERT INTO application_event(application_id,action_key,occurred_on,status,origin)
+      VALUES(1,'legacy','2026-01-01','Pending','web');
+    COMMIT;`)
+  db.$client.close()
+  const upgraded = openDatabase(file)
+  const sql = upgraded.$client
+  try {
+    const columns = (table: string) =>
+      sql.prepare('SELECT name FROM pragma_table_info(?)').pluck().all(table)
+    expect(columns('job')).not.toContain('notes')
+    expect(columns('application')).not.toContain('notes')
+    expect(() => act(upgraded, event('Interview', 1))).toThrow(/transition/)
+    act(upgraded, event('Applied', 1))
+    expect(sql.prepare('SELECT status, applied_on FROM application_state').get()).toEqual({
+      status: 'Applied',
+      applied_on: '2026-01-02',
+    })
+    expect(() => act(upgraded, event('Pending'))).toThrow(/transition/)
+    expect(sql.pragma('foreign_key_check')).toEqual([])
+  } finally {
+    sql.close()
+  }
+})
+it('executes the documented agent SQL and permits exact retries', () => {
   const { db } = temporary()
   seedJob(db)
   const examples = [...readFileSync('AGENTS.md', 'utf8').matchAll(/```sql\n([\s\S]*?)\n```/g)].map(
@@ -56,9 +87,7 @@ it('executes the documented agent SQL, permits exact retries, and protects perso
   execute(1, update)
   execute(2, { attempt: 1, job: 1, latest: 2 })
   act(db, event('Interview', 1))
-  const state = workspace(db).jobs[0]
-  expect(state.notes).toBe('Keep')
-  expect(state.attempts[0].events).toMatchObject([
+  expect(workspace(db).jobs[0].attempts[0].events).toMatchObject([
     { status: 'Applied', origin: 'agent' },
     { status: 'Rejected', undoneBy: 'agent' },
     { status: 'Interview', origin: 'web' },
@@ -67,12 +96,12 @@ it('executes the documented agent SQL, permits exact retries, and protects perso
 it('checks chronology, real dates, latest-only undo, and replay through both paths', () => {
   const { db } = temporary()
   seedJob(db)
-  const first = event('Pending')
+  const first = event('Applied')
   act(db, first)
   act(db, first)
-  const applied = event('Applied', 1)
-  act(db, applied)
-  act(db, applied)
+  const interview = event('Interview', 1)
+  act(db, interview)
+  act(db, interview)
   const sql = db.$client
   const insert = sql.prepare(
     "INSERT INTO application_event(application_id,action_key,occurred_on,status,origin) VALUES(1,?,?,?,'agent')",
@@ -81,18 +110,18 @@ it('checks chronology, real dates, latest-only undo, and replay through both pat
   expect(() => act(db, event('Offer', 1, '2025-12-31'))).toThrow(/precedes/)
   expect(() => insert.run('a', '2025-12-31', 'Offer')).toThrow(/precedes/)
   expect(() => insert.run('b', '2026-02-30', 'Offer')).toThrow()
-  expect(() => insert.run('c', '2026-03-01', 'Applied')).toThrow()
+  expect(() => insert.run('c', '2026-03-01', 'Applied')).toThrow(/transition/)
   expect(() => sql.exec("UPDATE application SET follow_up_on='2026-02-31'")).toThrow()
   expect(() => act(db, { type: 'undo', id: 1 })).toThrow()
   expect(() => sql.exec("UPDATE application_event SET status='Interview' WHERE id=2")).toThrow()
   expect(() => sql.exec('DELETE FROM application_event')).toThrow()
-  expect(state()).toMatchObject({ status: 'Applied', applied_on: '2026-01-02' })
+  expect(state()).toMatchObject({ status: 'Interview', applied_on: '2026-01-02' })
   insert.run('agent1', '2026-01-03', 'Rejected')
   insert.run('agent1', '2026-01-03', 'Rejected')
   act(db, { type: 'undo', id: 3 })
-  expect(state()).toMatchObject({ status: 'Applied', applied_on: '2026-01-02' })
+  expect(state()).toMatchObject({ status: 'Interview', applied_on: '2026-01-02' })
   act(db, { type: 'undo', id: 2 })
-  expect(state()).toMatchObject({ status: 'Pending', applied_on: null })
+  expect(state()).toMatchObject({ status: 'Applied', applied_on: '2026-01-02' })
   act(db, { type: 'undo', id: 1 })
   expect(state()).toMatchObject({ status: null, applied_on: null })
   expect(workspace(db).jobs[0].attempts[0].events).toHaveLength(3)
@@ -102,7 +131,6 @@ it('exercises the transition matrix against SQLite', () => {
   seedJob(db)
   const paths = {
     Untracked: [],
-    Pending: ['Pending'],
     Applied: ['Applied'],
     Interview: ['Applied', 'Interview'],
     Offer: ['Applied', 'Offer'],
@@ -110,7 +138,7 @@ it('exercises the transition matrix against SQLite', () => {
     Withdrawn: ['Applied', 'Withdrawn'],
   } as const
   for (const [current, path] of Object.entries(paths)) {
-    for (const target of Object.keys(paths).slice(1) as Status[]) {
+    for (const target of ['Pending', ...Object.keys(paths).slice(1)] as Status[]) {
       const run = () =>
         db.$client.transaction(() => {
           let id: number | undefined

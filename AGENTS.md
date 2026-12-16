@@ -24,12 +24,12 @@ Only make requested changes to the user's local database. Keep every tracking ac
 
 - Verify the database path and schema version before writing. Use a consistent local SQLite backup before bulk changes. Keep backups outside Git.
 - Match the job and application attempt using reliable evidence. If several applications fit, leave them unchanged and ask the user to identify the right one. A lack of email is never evidence of rejection.
-- Enable foreign keys, use a transaction and recheck the current record before writing. Record the event date, use `agent` as the origin and reuse the action key on retries. Use the documented undo operation for corrections. Preserve unrelated history and personal notes.
+- Enable foreign keys, use a transaction and recheck the current record before writing. Record the event date, use `agent` as the origin and reuse the action key on retries. Use the documented undo operation for corrections. Preserve unrelated history.
 - Verify the result after committing and report changed and unresolved records. Access email only through separately authorized tools. Keep mail contents and credentials out of the database and repository.
 
 ### Local database and backup
 
-The default database is `~/.local/share/findchamba/findchamba.sqlite`. Check for an absolute `FINDCHAMBA_DB` override in the server environment. Open the existing file without creating a new one. Verify `PRAGMA database_list` and `PRAGMA user_version` before writing. This release uses **version 2** from [discovery](migrations/001-discovery.sql) and [tracking](migrations/002-tracking.sql). Stop if the path or version differs from the intended installation.
+The default database is `~/.local/share/findchamba/findchamba.sqlite`. Check for an absolute `FINDCHAMBA_DB` override in the server environment. Open the existing file without creating a new one. Verify `PRAGMA database_list` and `PRAGMA user_version` before writing. This release uses **version 4** from [discovery](migrations/001-discovery.sql), [tracking](migrations/002-tracking.sql), [applied-only tracking](migrations/003-applied-only.sql) and [more sources](migrations/004-sources.sql). Stop if the path or version differs from the intended installation.
 
 For a consistent backup including committed WAL data, run this from the repository root after `npm ci`. It uses the installed SQLite driver and a new private destination under your home directory. Verify the source path first. Keep backups outside Git and remove outdated copies according to the [provider retention rules](lib/providers/README.md).
 
@@ -42,7 +42,7 @@ import { mkdtempSync } from 'node:fs'
 
 const path = process.env.FINDCHAMBA_DB || join(homedir(), '.local/share/findchamba/findchamba.sqlite')
 const db = new Database(path, { readonly: true, fileMustExist: true })
-if (db.pragma('user_version', { simple: true }) !== 2) throw Error('Unexpected schema')
+if (db.pragma('user_version', { simple: true }) !== 4) throw Error('Unexpected schema')
 const dest = join(mkdtempSync(join(homedir(), 'findchamba-backup-')), 'findchamba.sqlite')
 await db.backup(dest)
 db.close()
@@ -58,7 +58,7 @@ JS
 
 Enable `PRAGMA foreign_keys=ON` before `BEGIN IMMEDIATE`. Inspect `application_state` for the matched job and attempt. Bind the named parameters below using the verified IDs, the expected latest event ID, a stable UUID for each new action and a local calendar date in YYYY-MM-DD format. Run only the requested example inside the transaction. Check affected rows and the resulting state before `COMMIT`. On error or unexpected state, `ROLLBACK`. Recheck after commit. An exact replay is a no-op. Verify an existing action key belongs to the intended attempt before treating a no-op as success.
 
-Start a new attempt only after checking for an existing one. The deferred reference requires both statements to commit together. Bind `status` to Pending or Applied.
+Start a new attempt only after checking for an existing one. The deferred reference requires both statements to commit together. Bind `status` to Applied.
 
 ```sql
 INSERT INTO application(job_id,first_key)
@@ -86,7 +86,7 @@ AND EXISTS (SELECT 1 FROM application_state
             WHERE id=:attempt AND job_id=:job AND latest_id=:latest);
 ```
 
-Read `application_state.status` and `applied_on` for the current outcome and submission date. For requested note or follow-up changes, update only the relevant `application.notes` or `application.follow_up_on` field for that job and attempt. A null follow-up clears it. Personal job notes live separately in `job.notes`.
+Read `application_state.status` and `applied_on` for the current outcome and submission date. For requested follow-up changes, update only `application.follow_up_on` for that job and attempt. A null follow-up clears it. Attempts from earlier versions may still be Pending. Their next status is Applied.
 
 ## Verification
 

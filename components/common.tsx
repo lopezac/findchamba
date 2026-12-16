@@ -5,6 +5,16 @@ import type { Reply } from '@/lib/actions'
 import { Button } from './ui/button'
 export const AlertContext = createContext<ReactNode>(null)
 export type Send = (c: Command) => Promise<Reply | undefined>
+// Neutral initials instead of provider logos.
+const initials: Record<Exclude<Code, 'himalayas' | 'getonboard'>, string> = {
+  jobicy: 'J',
+  remotive: 'R',
+  remoteok: 'OK',
+  greenhouse: 'G',
+  lever: 'L',
+  ashby: 'A',
+  workable: 'W',
+}
 export function Brand({ code }: { code: Code }) {
   if (code === 'himalayas')
     return (
@@ -12,11 +22,17 @@ export function Brand({ code }: { code: Code }) {
         <Mountain size={17} strokeWidth={2.7} />
       </span>
     )
-  if (code === 'jobicy')
-    return <span className="board bg-muted text-ink text-[17px] font-black">J</span>
+  if (code === 'getonboard')
+    return (
+      <span className="board bg-[#222c42] text-white">
+        <Globe2 size={16} />
+      </span>
+    )
   return (
-    <span className="board bg-[#222c42] text-white">
-      <Globe2 size={16} />
+    <span className="board bg-muted text-ink font-black">
+      <span className={initials[code].length > 1 ? 'text-[11px]' : 'text-[17px]'}>
+        {initials[code]}
+      </span>
     </span>
   )
 }

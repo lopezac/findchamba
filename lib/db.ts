@@ -4,7 +4,12 @@ import { mkdirSync, readFileSync } from 'node:fs'
 import { dirname, join, isAbsolute } from 'node:path'
 import { homedir } from 'node:os'
 
-export const migrations = ['001-discovery.sql', '002-tracking.sql']
+export const migrations = [
+  '001-discovery.sql',
+  '002-tracking.sql',
+  '003-applied-only.sql',
+  '004-sources.sql',
+]
 export function openDatabase(path: string, target = migrations.length) {
   if (!isAbsolute(path)) throw new Error('Use an absolute database path')
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 })

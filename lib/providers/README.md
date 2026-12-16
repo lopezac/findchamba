@@ -1,16 +1,39 @@
 # Provider access
 
-Last checked on 2026-12-15. These [adapters](index.ts) use public, unauthenticated JSON endpoints for personal job discovery in the local web app. Do not scrape pages, republish datasets or collect applications on behalf of a board. The browser shows original links and source credits. FindChamba labels its own match explanations separately.
+Last checked on 2026-12-16. These [adapters](index.ts) use public, unauthenticated JSON endpoints for personal job discovery in the local web app. Do not scrape pages, republish datasets or collect applications on behalf of a board. The browser shows original links and source credits. FindChamba labels its own match explanations separately.
+
+To add a provider, append its code to `codes` in [model.ts](../model.ts) and insert the provider row with the matching id in a new migration. Write its adapter with interval, reuse, retention and page limits in [boards.ts](boards.ts) for job boards or [careers.ts](careers.ts) for career page platforms. Add a synthetic sample to the tests and a row below. Show initials, not the provider's logo.
+
+## Job boards
 
 | Provider | Requests and published limits | Links and retention |
 | --- | --- | --- |
 | [Himalayas API](https://himalayas.app/api) · [terms §113](https://himalayas.app/terms) | Search recent jobs at `/jobs/api/search` with one role per query. Unauthenticated limits are lower than the keyed allowance of 60/min and 10,000/day. Wait at least 1.3 seconds between calls. | Link the source to Himalayas. Use the unchanged `applicationLink` for Apply. Display only in this app. Remove content at the earlier of `expiryDate` or 24 hours after retrieval. The API's `pubDate` represents the latest update. |
 | [Get on Board guidelines](https://getonbrd.com/help/how-can-i-use-get-on-board-public-api-to-show-jobs-on-my-site) | Free products may search published jobs. Call `/api/v0/search/jobs` per role, expanding company, seniority, tags and locations. Request 50 per page. Wait at least 500 ms. Published limit is 20 requests per 5 seconds per IP. | Credit Get on Board next to the listing and direct applicants to `links.public_url`. Preserve original details. Never sell the data or use it for training. Refresh or remove within 24 hours. Without a new explicit search the local copy expires. |
 | [Jobicy API and fair use](https://jobicy.com/jobs-rss-feed) | Request the recent seven-day feed from `/api/jobs` in pages of 100. Filter locally and reuse across roles. Wait at least one second. Published limit is 30 requests per second per IP. | Credit Jobicy and link to its unchanged `url`. No fixed retention limit. Exclude closed listings from active results. The local copy expires at `expiryDate` or after 30 days, whichever is earlier. |
+| [Remotive API](https://github.com/remotive-com/remote-jobs-api) | Request the public feed from `/api/remote-jobs` once and filter locally. It returns few jobs, published with a 24-hour delay. Remotive advises at most four requests a day and blocks more than two a minute. Wait at least 30 seconds and reuse the page for six hours. | Link to the unchanged Remotive `url` and name Remotive as the source. Do not submit its jobs to third-party sites. No retention limit is stated. The local copy expires after seven days. |
+| [Remote OK API](https://remoteok.com/api) | Request the shared feed from `/api` and filter locally. Skip the first entry, which is the legal notice. No request limit is published. Wait at least two seconds. Remote OK may block datacenter addresses. | Link to the unchanged Remote OK `url`, without `nofollow`, and name Remote OK as the source. Do not use its logo. No retention limit is stated. The local copy expires after seven days. |
 
-The [runner](../runner.ts) serializes each provider independently. It fetches at most three pages per query with a 10-second timeout per request. It adds jitter and makes no automatic retries. HTTP 429 pauses that provider across restarts until the server's Retry-After deadline plus jitter, or about one minute without a usable deadline. Other providers can finish. The same page is reused for up to one hour, capped by the earliest expiry in the response. Reuse never extends freshness.
+Himalayas and Get on Board receive up to three queries per target role. Each query uses a single spelling style for all occurrences of `fullstack`, `frontend` and `backend` in the phrase (joined, spaced or hyphenated). Identical queries run once. Jobicy, Remotive and Remote OK use shared feeds without role queries.
 
-Job boards receive only role keywords and pagination or field-selection parameters. Provider responses are untrusted. Validate them with Zod before caching and never render remote HTML. Do not add live network calls to the test suite.
+## Career pages
+
+Each search reads every career page link entered in Discover once, up to 100 boards. The board name is the first path segment of the link, such as `example` in `https://jobs.lever.co/example`. None of these platforms states an attribution, rate or retention limit for its public listings. FindChamba waits at least one second between requests to each platform, reuses pages for one hour, links to the unchanged posting and keeps the local copy for seven days. EU-hosted Lever and Greenhouse boards are not supported.
+
+| Platform | Request | Notes |
+| --- | --- | --- |
+| [Greenhouse Job Board API](https://docs.greenhouse.io/job-board.html) | `boards-api.greenhouse.io/v1/boards/{board}/jobs?content=true` returns every published job. | The API notes that requests may be rate limited. Descriptions arrive as escaped HTML. Locations are free text, such as `Remote - LATAM`. |
+| [Lever Postings API](https://github.com/lever/postings-api) | `api.lever.co/v0/postings/{board}?mode=json` in pages of 100 with `skip`, at most three pages. | Postings carry `workplaceType` and salary ranges but no employer name, which comes from the board name. |
+| [Ashby job posting API](https://developers.ashbyhq.com/docs/public-job-posting-api) | `api.ashbyhq.com/posting-api/job-board/{board}?includeCompensation=true` returns every published job. | Unlisted jobs are skipped. `workplaceType` separates remote from hybrid. The employer name comes from the board name. |
+| [Workable public endpoint](https://help.workable.com/hc/en-us/articles/115012771647) | `apply.workable.com/api/v1/widget/accounts/{board}?details=true`, where Workable's documented `www.workable.com/api/accounts/{board}` redirects. | Workable calls the endpoint public but documents no fields or limits. `telecommuting` marks remote jobs. Hybrid and on-site jobs stay unknown. |
+
+A missing board returns `Career page not found` and names the board. The remaining boards still load, and **Retry failed** reuses their cached pages.
+
+## Requests and local storage
+
+The [runner](../runner.ts) serializes each provider independently. It fetches at most three pages per query with a 10-second timeout per request. It adds jitter and makes no automatic retries. HTTP 429 pauses that provider across restarts until the server's Retry-After deadline plus jitter, or about one minute without a usable deadline. Other providers can finish. A job board stops at its first failed query. A career page platform continues with its other boards. The same page is reused for the provider's reuse window, one hour unless stated above, capped by the earliest expiry in the response. Reuse never extends freshness.
+
+Job boards receive only role keywords and pagination or field-selection parameters. Career page platforms receive only the board names you entered. Provider responses are untrusted. Validate them with Zod before caching and never render remote HTML. Do not add live network calls to the test suite.
 
 The [local store](../db.ts) purges expired cached pages, original links, facts and match explanations at startup, before reads and periodically while running. It preserves hashed identity keys, source references, discovery flags and personal records. There is no background polling of boards. Early withdrawals may be unknown until the next refresh or expiry. A provider outage alone does not imply a withdrawal or a rejection. When the server is stopped, cleanup resumes on the next database open.
 

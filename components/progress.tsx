@@ -1,28 +1,89 @@
-import { ChevronDown, LoaderCircle, RotateCcw, Square } from 'lucide-react'
+import { ChevronDown, LoaderCircle, Square } from 'lucide-react'
 import { providers, runFilters } from '@/lib/model'
 import type { HistoryRun } from '@/lib/workspace'
 import { Button } from './ui/button'
 import type { Send } from './common'
 
-export function Progress({
-  runs,
-  send,
-  busy,
-  select,
-}: {
+type RunProps = {
   runs: HistoryRun[]
   send: Send
   busy: boolean
   select: (id: number) => void
-}) {
+}
+
+const sourceError = (s: HistoryRun['sources'][number]) =>
+  `${providers[s.code]} · ${s.error}` +
+  (s.retry ? ' · Retry after ' + new Date(s.retry).toLocaleString() : '')
+
+/** One line beside the result count in Discover. History keeps the per-source details. */
+export function RunSummary({ runs, send, busy, select }: RunProps) {
+  return runs.map((r) => {
+    const failed = r.sources.filter((s) => s.status === 'failed')
+    return (
+      <div key={r.id} className="run-summary" data-outcome={r.outcome}>
+        <button onClick={() => select(r.id)} className="font-semibold text-ink hover:text-primary">
+          #{r.id} {r.input.name}
+        </button>
+        {r.outcome === 'running' ? (
+          <>
+            <span className="inline-flex items-center gap-1">
+              <LoaderCircle size={14} className="animate-spin" />
+              Searching…
+            </span>
+            <Button
+              variant="danger"
+              size="sm"
+              onClick={() => send({ type: 'cancel', batch: r.batch })}
+            >
+              <Square />
+              Cancel
+            </Button>
+          </>
+        ) : (
+          <>
+            <span>
+              {new Date(r.started).toLocaleString(undefined, {
+                dateStyle: 'medium',
+                timeStyle: 'short',
+              })}
+            </span>
+            {r.outcome !== 'completed' && <span className="tag capitalize">{r.outcome}</span>}
+            {failed.length > 0 && (
+              <>
+                <span
+                  title={r.sources
+                    .filter((s) => s.error)
+                    .map(sourceError)
+                    .join('\n')}
+                >
+                  {failed.map((s) => providers[s.code]).join(', ')} failed
+                </span>
+                <Button
+                  variant="soft"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => send({ type: 'retry', id: r.id })}
+                >
+                  Retry failed
+                </Button>
+              </>
+            )}
+          </>
+        )}
+      </div>
+    )
+  })
+}
+
+export function Progress({ runs, send, busy, select }: RunProps) {
   return (
     <section className="panel divide-y divide-line">
       {runs.map((r) => {
         const { criteria: c, profile: p } = r.input
         const filters = runFilters(r.input)
         return (
-          <div key={r.id} className="px-4 py-2">
-            <div className="flex items-center flex-wrap gap-2">
+          <div key={r.id} className="run px-4 py-2">
+            <div className="run-header flex items-center flex-wrap gap-2">
               <button onClick={() => select(r.id)} className="font-bold hover:text-primary">
                 #{r.id} {r.input.name}
               </button>
@@ -30,7 +91,7 @@ export function Progress({
                 {r.outcome === 'running' && <LoaderCircle size={14} className="animate-spin" />}
                 {r.outcome}
               </span>
-              <div className="ml-auto flex gap-1">
+              <div className="run-actions ml-auto flex gap-1">
                 {r.outcome === 'running' ? (
                   <Button
                     variant="danger"
@@ -41,27 +102,16 @@ export function Progress({
                     Cancel
                   </Button>
                 ) : (
-                  <>
-                    {r.sources.some((s) => s.status === 'failed') && (
-                      <Button
-                        variant="soft"
-                        size="sm"
-                        disabled={busy}
-                        onClick={() => send({ type: 'repeat', id: r.id, failedOnly: true })}
-                      >
-                        Retry failed
-                      </Button>
-                    )}
+                  r.sources.some((s) => s.status === 'failed') && (
                     <Button
-                      variant="outline"
+                      variant="soft"
                       size="sm"
                       disabled={busy}
-                      onClick={() => send({ type: 'repeat', id: r.id, failedOnly: false })}
+                      onClick={() => send({ type: 'retry', id: r.id })}
                     >
-                      <RotateCcw />
-                      Repeat
+                      Retry failed
                     </Button>
-                  </>
+                  )
                 )}
               </div>
             </div>
@@ -69,8 +119,7 @@ export function Progress({
               .filter((s) => s.error)
               .map((s) => (
                 <p role="alert" key={s.code}>
-                  {providers[s.code]} · {s.error}
-                  {s.retry ? ' · Retry after ' + new Date(s.retry).toLocaleString() : ''}
+                  {sourceError(s)}
                 </p>
               ))}
             <details key={r.outcome} open={r.outcome !== 'completed'} className="run-details">

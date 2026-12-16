@@ -1,6 +1,7 @@
 import { and, eq, isNull, sql } from 'drizzle-orm'
 import type { DB } from './db'
 import {
+  activeSources,
   type Command,
   type StoredPreferences,
   type Profile,
@@ -13,8 +14,10 @@ import {
   providerId,
   codes,
   InputError,
+  rangeMessage,
+  validRange,
 } from './model'
-import { attempts, events, jobs, profiles, runs, searches, selections, sources } from './tables'
+import { attempts, events, jobs, profiles, runs, sources } from './tables'
 
 function requireRow<T>(value: T | undefined): T {
   if (!value) throw new InputError('Record no longer available')
@@ -28,11 +31,10 @@ export function settings(db: DB) {
     defaults: row ? criteriaSchema.parse(row.preferences) : defaults,
   }
 }
-function searchSettings(db: DB) {
-  const { profile, preferences } = settings(db)
-  if (!profile.country || !preferences.roles)
-    throw new InputError('Set your country and target roles in Preferences first.')
-  return { profile, preferences }
+function searchProfile(db: DB) {
+  const { profile } = settings(db)
+  if (!profile.country) throw new InputError('Add your country in Settings first.')
+  return profile
 }
 function saveProfile(db: DB, { country, ...background }: Profile, preferences: StoredPreferences) {
   const data = { country, background, preferences }
@@ -41,17 +43,20 @@ function saveProfile(db: DB, { country, ...background }: Profile, preferences: S
     .onConflictDoUpdate({ target: profiles.id, set: data })
     .run()
 }
-function start(db: DB, inputs: (Snapshot & { searchId?: number | null })[]) {
-  if (!inputs.length) throw new InputError('Save a search first')
+// A retry keeps the link to a saved search from before saved searches were removed.
+// The input keeps the selected sources. Only those with something to search run.
+function start(db: DB, { searchId, ...input }: Snapshot & { searchId?: number | null }) {
+  const selected = activeSources(input.criteria)
+  if (!selected.length) throw new InputError('No failed sources to retry')
   const batch = crypto.randomUUID()
-  const started = Date.now()
-  for (const { searchId, ...input } of inputs) {
-    if (!input.criteria.sources.length) throw new InputError('No failed sources to retry')
-    const { id } = db.insert(runs).values({ batch, searchId, input, started }).returning().get()
-    db.insert(sources)
-      .values(input.criteria.sources.map((code) => ({ runId: id, providerId: providerId(code) })))
-      .run()
-  }
+  const { id } = db
+    .insert(runs)
+    .values({ batch, searchId, input, started: Date.now() })
+    .returning()
+    .get()
+  db.insert(sources)
+    .values(selected.map((code) => ({ runId: id, providerId: providerId(code) })))
+    .run()
   return { batch }
 }
 export function cancel(db: DB, batch: string) {
@@ -75,61 +80,31 @@ export function act(db: DB, c: Command): Reply {
   return db.$client
     .transaction((): Reply => {
       switch (c.type) {
-        case 'profile':
-          saveProfile(db, c.profile, { ...settings(db).defaults, ...c.preferences })
-          break
-        case 'save': {
-          const { preferences } = searchSettings(db)
-          db.update(profiles)
-            .set({ preferences: { ...c.criteria, ...preferences } })
-            .run()
-          const data = { name: c.name, criteria: c.criteria }
-          const row = c.id
-            ? db.update(searches).set(data).where(eq(searches.id, c.id)).returning().get()
-            : db.insert(searches).values(data).returning().get()
-          const searchId = requireRow(row).id
-          db.delete(selections).where(eq(selections.searchId, searchId)).run()
-          db.insert(selections)
-            .values(c.criteria.sources.map((code) => ({ searchId, providerId: providerId(code) })))
-            .run()
+        case 'profile': {
+          const current = settings(db)
+          saveProfile(db, c.profile, { ...current.defaults, ...current.preferences })
           break
         }
         case 'adhoc': {
-          const { profile, preferences } = searchSettings(db)
-          const criteria = { ...c.criteria, ...preferences }
+          const profile = searchProfile(db)
+          const { criteria } = c
+          if (!validRange(profile.years, criteria)) throw new InputError(rangeMessage)
           db.update(profiles).set({ preferences: criteria }).run()
-          return start(db, [{ name: 'Quick search', profile, criteria }])
+          // The filters keep every selected source. The run records the ones it searches.
+          const sources = activeSources(criteria)
+          return start(db, { name: 'Quick search', profile, criteria: { ...criteria, sources } })
         }
-        case 'run': {
-          const saved = db
-            .select()
-            .from(searches)
-            .where(c.id ? eq(searches.id, c.id) : undefined)
-            .orderBy(searches.id)
-            .all()
-          const { profile, preferences } = searchSettings(db)
-          return start(
-            db,
-            saved.map(({ id, name, criteria }) => ({
-              name,
-              profile,
-              searchId: id,
-              criteria: { ...criteriaSchema.parse(criteria), ...preferences },
-            })),
-          )
-        }
-        case 'repeat': {
+        case 'retry': {
           const { input, searchId } = requireRow(
             db.select().from(runs).where(eq(runs.id, c.id)).get(),
           )
-          if (c.failedOnly)
-            input.criteria.sources = db
-              .select()
-              .from(sources)
-              .where(and(eq(sources.runId, c.id), eq(sources.status, 'failed')))
-              .all()
-              .map((s) => codes[s.providerId - 1])
-          return start(db, [{ ...input, searchId }])
+          input.criteria.sources = db
+            .select()
+            .from(sources)
+            .where(and(eq(sources.runId, c.id), eq(sources.status, 'failed')))
+            .all()
+            .map((s) => codes[s.providerId - 1])
+          return start(db, { ...input, searchId })
         }
         case 'cancel':
           cancel(db, c.batch)
@@ -139,7 +114,6 @@ export function act(db: DB, c: Command): Reply {
             .set({
               viewed: c.view ? sql`coalesce(${jobs.viewed},${Date.now()})` : undefined,
               dismissed: c.dismissed,
-              notes: c.notes,
             })
             .where(eq(jobs.id, c.id))
             .run()
@@ -190,10 +164,7 @@ export function act(db: DB, c: Command): Reply {
             .run()
           break
         case 'details':
-          db.update(attempts)
-            .set({ notes: c.notes, followUp: c.followUp })
-            .where(eq(attempts.id, c.id))
-            .run()
+          db.update(attempts).set({ followUp: c.followUp }).where(eq(attempts.id, c.id)).run()
           break
       }
       return {}

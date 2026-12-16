@@ -1,141 +1,101 @@
 import { useRef, useState, type FormEvent } from 'react'
+import { Building2, ChevronDown, Search as SearchIcon, SlidersHorizontal, X } from 'lucide-react'
 import {
-  ArrowRight,
-  BookmarkPlus,
-  ChevronDown,
-  Pencil,
-  Play,
-  Search,
-  SlidersHorizontal,
-  X,
-} from 'lucide-react'
-import { codes, providers, criteriaSchema, defaults, type Criteria, type Saved } from '@/lib/model'
-import type { Workspace } from '@/lib/workspace'
+  arrangements,
+  careerCodes,
+  careerPages,
+  codes,
+  isCareer,
+  jobBoards,
+  defaults,
+  emptyPreferences,
+  experienceLimit,
+  levels,
+  maxTargetRoles,
+  providers,
+  rangeMessage,
+  searchSchema,
+  validRange,
+  type Search,
+} from '@/lib/model'
 import { Brand, type Send } from './common'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
 
-export function SavedList({
-  data,
-  send,
-  edit,
-  busy,
+function Checkboxes<T extends string>({
+  options,
+  selected,
+  onChange,
 }: {
-  data: Workspace
-  send: Send
-  edit: (s: Saved) => void
-  busy: boolean
+  options: readonly T[]
+  selected: T[]
+  onChange: (values: T[]) => void
 }) {
-  const list = useRef<HTMLDetailsElement>(null)
-  if (!data.searches.length) return null
-  return (
-    <details
-      ref={list}
-      className="saved-searches"
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') {
-          e.currentTarget.open = false
-          e.currentTarget.querySelector('summary')?.focus()
+  return options.map((option) => (
+    <label className="check" key={option}>
+      <input
+        type="checkbox"
+        checked={selected.includes(option)}
+        onChange={(e) =>
+          onChange(
+            e.target.checked ? [...selected, option] : selected.filter((value) => value !== option),
+          )
         }
-      }}
-      onBlur={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false
-      }}
-    >
-      <summary className="flex items-center gap-2 h-10 px-3 rounded-lg border border-line bg-white whitespace-nowrap">
-        Saved searches
-        <span className="count">{data.searches.length}</span>
-        <ChevronDown size={16} className="ml-auto" />
-      </summary>
-      <div className="panel saved-menu">
-        {data.searches.map((s) => (
-          <div
-            key={s.id}
-            className="flex gap-1 items-center border-t first:border-t-0 border-line py-2"
-          >
-            <div className="flex-1 min-w-0">
-              <b className="block break-words">{s.name}</b>
-              <p className="text-xs">
-                {s.criteria.technologies && s.criteria.technologies + ' · '}
-                {s.criteria.sources.length} {s.criteria.sources.length === 1 ? 'source' : 'sources'}
-              </p>
-            </div>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={'Edit ' + s.name}
-              onClick={() => {
-                if (list.current) list.current.open = false
-                edit(s)
-              }}
-            >
-              <Pencil />
-            </Button>
-            <Button
-              variant="soft"
-              size="icon"
-              aria-label={'Run ' + s.name}
-              disabled={busy || !data.preferences.roles}
-              onClick={() => {
-                if (list.current) list.current.open = false
-                void send({ type: 'run', id: s.id })
-              }}
-            >
-              <Play />
-            </Button>
-          </div>
-        ))}
-      </div>
-    </details>
-  )
+      />
+      {option}
+    </label>
+  ))
 }
+const number = (value: string) => (value === '' ? null : Number(value))
+const choose = <T,>(list: T[], values: readonly T[], on: boolean) =>
+  on ? [...new Set([...list, ...values])] : list.filter((v) => !values.includes(v))
+// Selection order and surrounding spaces do not change a search.
+const fingerprint = (s: Search) =>
+  JSON.stringify([
+    s.roles.trim(),
+    s.careerPages.trim(),
+    s.exclude.trim(),
+    s.days,
+    s.minYears,
+    s.maxYears,
+    ...[s.sources, s.arrangements, s.levels].map((values) => [...values].sort()),
+  ])
+
 type SearchProps = {
+  initial: Search
+  years: number | null
   ready: boolean
-  preferences: () => void
-  initial: Criteria
-  editing?: Saved
+  openSettings: () => void
   send: Send
   busy: boolean
-  reset: () => void
 }
-export function SearchForm({
-  ready,
-  preferences,
-  initial,
-  editing,
-  send,
-  busy,
-  reset,
-}: SearchProps) {
-  const [criteria, set] = useState(editing?.criteria ?? initial)
-  const change = (partial: Partial<Criteria>) => set({ ...criteria, ...partial })
-  const [name, setName] = useState(editing?.name ?? '')
+export function SearchForm({ initial, years, ready, openSettings, send, busy }: SearchProps) {
+  const [search, set] = useState(initial)
+  const change = (patch: Partial<Search>) => set({ ...search, ...patch })
   const [expanded, expand] = useState(false)
   const active = [
-    criteria.days,
-    criteria.technologies,
-    criteria.exclude,
-    criteria.sources.length !== codes.length,
+    search.arrangements.length,
+    search.levels.length,
+    search.minYears !== null || search.maxYears !== null,
+    search.exclude.trim(),
+    search.days !== null,
+    search.sources.length !== codes.length,
   ].filter(Boolean).length
-  const [naming, setNaming] = useState(false)
+  const changed = fingerprint(search) !== fingerprint(initial)
+  const links = careerPages(search.careerPages)
+  const automatic = experienceLimit(years, null)
   const [error, setError] = useState('')
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    if (!ready) return preferences()
-    const result = criteriaSchema.safeParse(criteria)
-    if (!result.success) {
-      return setError(result.error.issues[0].message)
-    }
+    if (!ready) return openSettings()
+    const result = searchSchema.safeParse(search)
+    if (!result.success) return setError(result.error.issues[0].message)
+    if (!validRange(years, result.data)) return setError(rangeMessage)
     setError('')
-    if (editing || naming) {
-      if (!name.trim()) return setError('Enter a search name')
-      if (await send({ type: 'save', criteria, name, id: editing?.id })) {
-        setNaming(false)
-        reset()
-      }
-    } else if ((e.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'save')
-      setNaming(true)
-    else if (await send({ type: 'adhoc', criteria })) expand(false)
+    if (await send({ type: 'adhoc', criteria: result.data })) {
+      set(result.data)
+      expand(false)
+    }
   }
   // Below the sidebar breakpoint the filters open as a drawer from the left.
   const panel = useRef<HTMLElement>(null)
@@ -151,100 +111,23 @@ export function SearchForm({
   return (
     <form
       className="search-form"
+      role="search"
+      aria-label="Job search"
       onSubmit={submit}
       onInvalid={(e) => {
         if (panel.current?.contains(e.target as Node)) expand(true)
       }}
     >
-      <section
-        className="filters"
-        id="search-filters"
-        aria-labelledby="filters-title"
-        data-open={expanded}
-        tabIndex={-1}
-        ref={panel}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape' && expanded) collapse()
-        }}
-      >
-        <div className="filters-head">
-          <h2 id="filters-title">Filters</h2>
-          {active > 0 && <span className="count">{active}</span>}
-          <button
-            type="button"
-            className="subtle ml-auto"
-            onClick={() => {
-              set(defaults)
-              setError('')
-            }}
-          >
-            Reset
-          </button>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="drawer-only -mr-2"
-            aria-label="Close filters"
-            onClick={collapse}
-          >
-            <X />
-          </Button>
-        </div>
-        <label>
-          Posted within (days)
+      <div className="search-bar">
+        <label className="search-field">
+          <span>Target roles</span>
           <Input
-            placeholder="Any time"
-            type="number"
-            min={1}
-            max={3650}
-            value={criteria.days ?? ''}
-            onChange={(e) => change({ days: e.target.value ? Number(e.target.value) : null })}
+            required
+            placeholder={`e.g. Frontend, Backend (up to ${maxTargetRoles})`}
+            value={search.roles}
+            onChange={(e) => change({ roles: e.target.value })}
           />
         </label>
-        <label>
-          Desired technologies
-          <Input
-            aria-label="Desired technologies"
-            aria-description="Match any listed technology"
-            placeholder="Any of Go, React"
-            value={criteria.technologies}
-            onChange={(e) => change({ technologies: e.target.value })}
-          />
-        </label>
-        <label>
-          Exclude keywords
-          <Input
-            placeholder="Intern, blockchain"
-            value={criteria.exclude}
-            onChange={(e) => change({ exclude: e.target.value })}
-          />
-        </label>
-        <fieldset>
-          <legend>Sources</legend>
-          {codes.map((code) => (
-            <label className="check source" key={code}>
-              <input
-                type="checkbox"
-                checked={criteria.sources.includes(code)}
-                onChange={(e) =>
-                  change({
-                    sources: e.target.checked
-                      ? [...criteria.sources, code]
-                      : criteria.sources.filter((v) => v !== code),
-                  })
-                }
-              />
-              {providers[code]}
-              <Brand code={code} />
-            </label>
-          ))}
-        </fieldset>
-        <Button variant="outline" className="drawer-only w-full" onClick={collapse}>
-          Done
-        </Button>
-      </section>
-      {expanded && <div className="drawer-backdrop" aria-hidden="true" onClick={collapse} />}
-      <div className="search-actions">
         <Button
           ref={toggle}
           variant="outline"
@@ -259,55 +142,201 @@ export function SearchForm({
           Filters
           {active > 0 && <span className="count">{active}</span>}
         </Button>
-        {!(editing || naming) && (
-          <>
-            <Button type="submit" className="search-submit" disabled={busy || !ready}>
-              <Search />
-              Search jobs
-            </Button>
-            <Button
-              variant="outline"
-              type="submit"
-              value="save"
-              className="save-search"
-              disabled={busy || !ready}
-            >
-              <BookmarkPlus />
-              Save search
-            </Button>
-          </>
-        )}
-        {ready && !editing && !naming && (
-          <button type="button" className="subtle edit-preferences" onClick={preferences}>
-            Edit preferences
-          </button>
-        )}
+        <Button type="submit" disabled={busy || !ready}>
+          <SearchIcon />
+          Search jobs
+        </Button>
+        {error && <p role="alert">{error}</p>}
       </div>
-      {error && <p role="alert">{error}</p>}
-      {(editing || naming) && (
-        <div className="naming">
-          <label>
-            Search name
-            <Input
-              autoFocus
-              required
-              maxLength={180}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="My next role"
-            />
-          </label>
-          <div className="flex gap-2">
-            <Button type="submit" className="flex-1" disabled={busy || !ready}>
-              {editing ? 'Save changes' : 'Save search'}
-              <ArrowRight />
-            </Button>
-            <Button variant="outline" onClick={() => (editing ? reset() : setNaming(false))}>
-              Cancel
+      <aside className="sidebar" aria-label="Search filters">
+        <section
+          className="filters"
+          id="search-filters"
+          aria-labelledby="filters-title"
+          data-open={expanded}
+          tabIndex={-1}
+          ref={panel}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' && expanded) collapse()
+          }}
+        >
+          <div className="filters-head">
+            <h2 id="filters-title">Filters</h2>
+            {active > 0 && <span className="count">{active}</span>}
+            <button
+              type="button"
+              className="subtle ml-auto"
+              onClick={() => {
+                set({
+                  ...defaults,
+                  ...emptyPreferences,
+                  roles: search.roles,
+                  careerPages: search.careerPages,
+                })
+                setError('')
+              }}
+            >
+              Reset
+            </button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="drawer-only -mr-2"
+              aria-label="Close filters"
+              onClick={collapse}
+            >
+              <X />
             </Button>
           </div>
-        </div>
-      )}
+          <fieldset>
+            <legend>
+              Work arrangement
+              {!search.arrangements.length && <span className="status">Any</span>}
+            </legend>
+            <div className="flex flex-wrap gap-x-4 gap-y-2">
+              <Checkboxes
+                options={arrangements}
+                selected={search.arrangements}
+                onChange={(arrangements) => change({ arrangements })}
+              />
+            </div>
+          </fieldset>
+          <details className="filter-group">
+            <summary>
+              Seniority
+              <span className="status">
+                {search.levels.length ? `${search.levels.length} selected` : 'Any'}
+              </span>
+              <ChevronDown size={16} />
+            </summary>
+            <fieldset className="grid grid-cols-2 gap-x-2 gap-y-2 pt-2">
+              <legend className="sr-only">Seniority titles</legend>
+              <Checkboxes
+                options={levels}
+                selected={search.levels}
+                onChange={(levels) => change({ levels })}
+              />
+            </fieldset>
+          </details>
+          <fieldset>
+            <legend>Required experience</legend>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="experience">
+                Minimum years
+                <Input
+                  type="number"
+                  min={0}
+                  max={100}
+                  placeholder="0"
+                  value={search.minYears ?? ''}
+                  onChange={(e) => change({ minYears: number(e.target.value) })}
+                />
+              </label>
+              <label className="experience">
+                Maximum years
+                <Input
+                  type="number"
+                  min={0}
+                  max={100}
+                  placeholder={automatic === null ? 'No limit' : String(automatic)}
+                  value={search.maxYears ?? ''}
+                  onChange={(e) => change({ maxYears: number(e.target.value) })}
+                />
+              </label>
+            </div>
+            <small>A blank maximum uses your experience, rounded up.</small>
+          </fieldset>
+          <label>
+            Exclude keywords
+            <Input
+              placeholder="e.g. blockchain, gambling"
+              value={search.exclude}
+              onChange={(e) => change({ exclude: e.target.value })}
+            />
+            <small>Hides jobs that mention any of these.</small>
+          </label>
+          <label>
+            Posted within (days)
+            <Input
+              placeholder="Any time"
+              type="number"
+              min={1}
+              max={3650}
+              value={search.days ?? ''}
+              onChange={(e) => change({ days: number(e.target.value) })}
+            />
+          </label>
+          <fieldset>
+            <legend>Sources</legend>
+            {jobBoards.map((code) => (
+              <label className="check source" key={code}>
+                <input
+                  type="checkbox"
+                  checked={search.sources.includes(code)}
+                  onChange={(e) =>
+                    change({ sources: choose(search.sources, [code], e.target.checked) })
+                  }
+                />
+                {providers[code]}
+                <Brand code={code} />
+              </label>
+            ))}
+            <label className="check source">
+              <input
+                type="checkbox"
+                disabled={!links.pages.length}
+                checked={links.pages.length > 0 && search.sources.some(isCareer)}
+                onChange={(e) =>
+                  change({ sources: choose(search.sources, careerCodes, e.target.checked) })
+                }
+              />
+              Career pages
+              <span className="board bg-muted text-ink">
+                <Building2 size={16} />
+              </span>
+            </label>
+          </fieldset>
+          <details className="filter-group">
+            <summary>
+              Career page links
+              <span className="status">
+                {links.pages.length ? `${links.pages.length} added` : 'None'}
+              </span>
+              <ChevronDown size={16} />
+            </summary>
+            <label className="pt-2">
+              <span className="sr-only">Career page links</span>
+              <textarea
+                rows={4}
+                spellCheck={false}
+                placeholder={'https://jobs.lever.co/example\nhttps://boards.greenhouse.io/example'}
+                value={search.careerPages}
+                onChange={(e) => {
+                  const text = e.target.value
+                  // The first recognized link turns career pages on.
+                  const first = !links.pages.length && careerPages(text).pages.length > 0
+                  change({
+                    careerPages: text,
+                    sources: first ? choose(search.sources, careerCodes, true) : search.sources,
+                  })
+                }}
+              />
+              <small>
+                {links.invalid.length
+                  ? 'Not recognized: ' + links.invalid[0].slice(0, 80)
+                  : 'One Greenhouse, Lever, Ashby or Workable link per line.'}
+              </small>
+            </label>
+          </details>
+          <Button variant="outline" className="drawer-only w-full" onClick={collapse}>
+            Done
+          </Button>
+        </section>
+        {!error && changed && (
+          <small className="search-note">Changes apply on your next search.</small>
+        )}
+      </aside>
+      {expanded && <div className="drawer-backdrop" aria-hidden="true" onClick={collapse} />}
     </form>
   )
 }

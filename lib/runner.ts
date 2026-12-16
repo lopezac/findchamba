@@ -4,8 +4,8 @@ import { ZodError } from 'zod'
 import { cancel } from './actions'
 import { recordPage, type Run } from './catalog'
 import { expire, type DB } from './db'
-import { codes, providerId, type Code, InputError } from './model'
-import { adapters, hour, type Page } from './providers'
+import { activeSources, codes, isCareer, providerId, type Code, InputError } from './model'
+import { adapters, type Page } from './providers'
 import { runs } from './tables'
 
 type Cached = { page: Page; seen: number }
@@ -59,10 +59,11 @@ async function pageFor(
     conn.prepare('UPDATE provider SET retry_after=? WHERE id=?').run(until, id)
     throw new RateLimit(until)
   }
+  if (response.status === 404 && isCareer(code)) throw new InputError('Career page not found')
   if (!response.ok) throw new InputError('Provider returned HTTP ' + response.status)
-  const page = adapter.parse(await response.json(), cursor)
+  const page = adapter.parse(await response.json(), cursor, query)
   signal.throwIfAborted()
-  const expires = Math.min(seen + hour, ...page.jobs.map((j) => j.expires ?? Infinity))
+  const expires = Math.min(seen + adapter.reuse, ...page.jobs.map((j) => j.expires ?? Infinity))
   if (expires > Date.now())
     conn
       .prepare('INSERT OR REPLACE INTO page_cache VALUES(?,?,?,?,?)')
@@ -70,8 +71,8 @@ async function pageFor(
   return { page, seen }
 }
 
-function finish(db: DB, run: Run, id: number, error?: unknown) {
-  const message =
+function finish(db: DB, run: Run, id: number, error?: unknown, boards: string[] = []) {
+  const reason =
     error instanceof RateLimit || error instanceof InputError
       ? error.message
       : error instanceof ZodError || error instanceof SyntaxError
@@ -79,6 +80,9 @@ function finish(db: DB, run: Run, id: number, error?: unknown) {
         : error instanceof Error && error.name === 'TimeoutError'
           ? 'Request timed out'
           : 'Could not load source'
+  const message = boards.length
+    ? `${reason} (${boards[0]}${boards.length > 1 ? ` and ${boards.length - 1} more` : ''})`
+    : reason
   db.$client
     .transaction(() => {
       const update = db.$client.prepare(
@@ -119,9 +123,10 @@ async function searchSource(ctx: Context, code: Code, group: Run[]) {
   // Share even empty or failed requests within a batch. Only successes persist.
   const fetched = new Map<string, Promise<Cached>>()
   for (const run of group) {
-    if (!run.input.criteria.sources.includes(code)) continue
-    try {
-      for (const query of adapter.queries(run.input.criteria.roles)) {
+    if (!activeSources(run.input.criteria).includes(code)) continue
+    const failed: { query: string; error: unknown }[] = []
+    for (const query of adapter.queries(run.input.criteria)) {
+      try {
         let cursor: string | undefined = '1'
         for (let i = 0; i < adapter.pages && cursor; i++) {
           ctx.signal.throwIfAborted()
@@ -132,12 +137,17 @@ async function searchSource(ctx: Context, code: Code, group: Run[]) {
           recordPage(ctx.db, run, id, cached.page.jobs, cached.seen, adapter.retention)
           cursor = cached.page.next
         }
+      } catch (error) {
+        if (ctx.signal.aborted) return
+        failed.push({ query, error })
+        // Career boards are independent, so one missing board must not hide the others.
+        if (error instanceof RateLimit || !isCareer(code)) break
       }
-      finish(ctx.db, run, id)
-    } catch (error) {
-      if (ctx.signal.aborted) return
-      finish(ctx.db, run, id, error)
     }
+    // A rate limit applies to the whole provider, other failures to the boards that had them.
+    const error = failed[0]?.error
+    const boards = isCareer(code) && !(error instanceof RateLimit) ? failed.map((f) => f.query) : []
+    finish(ctx.db, run, id, error, boards)
   }
 }
 
@@ -171,7 +181,7 @@ export async function execute(db: DB, batch: string, request = fetch, disconnect
   try {
     expire(db)
     const tasks = codes
-      .filter((code) => group.some((r) => r.input.criteria.sources.includes(code)))
+      .filter((code) => group.some((r) => activeSources(r.input.criteria).includes(code)))
       .map((code) => {
         const task = (queues.get(code) ?? Promise.resolve()).then(() =>
           searchSource({ db, request, signal }, code, group),

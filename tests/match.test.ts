@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { match, eligibility, requiredYears } from '../lib/match'
+import { adapters } from '../lib/providers'
 import { normalizeUrl } from '../lib/catalog'
 import {
   profileSchema,
@@ -7,7 +8,8 @@ import {
   criteriaSchema,
   defaults,
   emptyPreferences,
-  settingsSchema,
+  searchSchema,
+  validRange,
   command,
   emptyProfile,
   type Posting,
@@ -26,7 +28,6 @@ const snapshot = {
     arrangements: ['Remote'],
     levels: ['Junior'],
     exclude: 'casino',
-    technologies: 'Go',
   },
 } satisfies Snapshot
 const listing: Posting = {
@@ -44,18 +45,62 @@ describe('filters and explanations', () => {
     expect(profileSchema.safeParse(emptyProfile).success).toBe(false)
     expect(profileSchema.safeParse({ ...snapshot.profile, years: -1 }).success).toBe(false)
     for (const roles of ['  ', ', ,'])
-      expect(
-        settingsSchema.safeParse({
-          profile: snapshot.profile,
-          preferences: { ...emptyPreferences, roles },
-        }).success,
-      ).toBe(false)
+      expect(searchSchema.safeParse({ ...defaults, ...emptyPreferences, roles }).success).toBe(
+        false,
+      )
     expect(criteriaSchema.safeParse({ ...defaults, sources: [] }).success).toBe(false)
   })
+  it('allows six input roles before expanding spelling variants', () => {
+    const roles = 'Mobile, Platform, DevOps, Data, Frontend, Front end'
+    const parse = (roles: string) =>
+      searchSchema.safeParse({ ...defaults, ...emptyPreferences, roles })
+    expect(parse(roles).success).toBe(true)
+    expect(parse(roles + ', Design').success).toBe(false)
+    expect(adapters.himalayas.queries({ roles })).toHaveLength(7)
+    expect(adapters.jobicy.queries({ roles })).toEqual([''])
+  })
+  it.each(['himalayas', 'getonboard'] as const)('expands and deduplicates %s queries', (code) => {
+    const { queries } = adapters[code]
+    const expected = [
+      'fullstack',
+      'full stack',
+      'full-stack',
+      'frontend',
+      'front end',
+      'front-end',
+      'backend',
+      'back end',
+      'back-end',
+    ]
+    expect(queries({ roles: 'Fullstack, Frontend, Backend' })).toEqual(expected)
+    expect(
+      queries({ roles: 'Full Stack, full-stack, FRONT‑END, Frontend, Back end, Backend' }),
+    ).toEqual(expected)
+    expect(queries({ roles: 'Senior Full-stack Developer, Go, GO, Front Desk' })).toEqual([
+      'senior fullstack developer',
+      'senior full stack developer',
+      'senior full-stack developer',
+      'go',
+      'front desk',
+    ])
+  })
+  it.each([
+    ['Frontend', 'Front End'],
+    ['Front end', 'Front-End'],
+    ['FRONT-END', 'Frontend'],
+    ['Back end', 'Backend'],
+    ['Backend', 'Back‑End'],
+    ['Fullstack', 'Full Stack'],
+    ['Full-stack', 'Fullstack'],
+  ])('matches %s against %s in returned titles', (roles, spelling) => {
+    const input = { ...snapshot, criteria: { ...snapshot.criteria, roles } }
+    const job = { ...listing, title: `Junior ${spelling} Engineer` }
+    expect(match(job, input, now)?.reasons).toContain(`Title matches “${roles}”`)
+    expect(match({ ...job, title: 'Junior Front Desk Assistant' }, input, now)).toBeNull()
+  })
   it('validates the range and strips profile overrides from search commands', () => {
-    const save = { type: 'profile', profile: snapshot.profile, preferences: snapshot.criteria }
+    const search = snapshot.criteria
     for (const patch of [
-      { minYears: 3 },
       { minYears: 4, maxYears: 3 },
       { minYears: -1 },
       { maxYears: 1.5 },
@@ -63,18 +108,29 @@ describe('filters and explanations', () => {
       { arrangements: ['Remote', 'Remote'] },
       { levels: ['Unknown'] },
       { levels: ['Junior', 'Junior'] },
+      { exclude: 'x'.repeat(501) },
     ]) {
-      expect(
-        command.safeParse({ ...save, preferences: { ...snapshot.criteria, ...patch } }).success,
-      ).toBe(false)
+      expect(command.safeParse({ type: 'adhoc', criteria: { ...search, ...patch } }).success).toBe(
+        false,
+      )
     }
+    // A blank maximum depends on the profile, so the server checks it before starting.
+    expect(command.safeParse({ type: 'adhoc', criteria: { ...search, minYears: 3 } }).success).toBe(
+      true,
+    )
+    expect(validRange(snapshot.profile.years, { minYears: 3, maxYears: null })).toBe(false)
+    expect(validRange(2.17, { minYears: 3, maxYears: null })).toBe(true)
+    expect(validRange(null, { minYears: 3, maxYears: null })).toBe(true)
     expect(
       command.parse({
         type: 'adhoc',
-        criteria: { ...defaults, eligible: false, roles: 'Other', maxYears: 100 },
+        criteria: { ...search, eligible: false, technologies: 'Go' },
         profile: snapshot.profile,
       }),
-    ).toEqual({ type: 'adhoc', criteria: defaults })
+    ).toEqual({ type: 'adhoc', criteria: search })
+    expect(
+      command.parse({ type: 'profile', profile: snapshot.profile, preferences: search }),
+    ).toEqual({ type: 'profile', profile: snapshot.profile })
   })
   it('accepts any selected arrangement and keeps listings with missing evidence', () => {
     const search: Snapshot = {
@@ -167,12 +223,19 @@ describe('filters and explanations', () => {
     expect(match({ ...listing, title: 'Backend' }, search, now)?.unknown).toEqual(['Seniority'])
     expect(match({ ...listing, title: 'Entry Level Backend' }, snapshot, now)).toBeNull()
   })
-  it('distinguishes skills and aspirations', () => {
-    expect(match(listing, snapshot, now)).toMatchObject({ gaps: ['Go'], unknown: [] })
-    expect(
-      match({ ...listing, description: '', location: [], posted: undefined }, snapshot, now)
-        ?.unknown,
-    ).toEqual(['Location eligibility', 'Posting date', 'Required experience', 'Technologies'])
+  it('keeps desired technologies only for runs saved with them', () => {
+    const earlier: Snapshot = {
+      ...snapshot,
+      criteria: { ...snapshot.criteria, technologies: 'Go' },
+    }
+    const empty = { ...listing, description: '', location: [], posted: undefined }
+    const unknown = ['Location eligibility', 'Posting date', 'Required experience']
+    expect(match(listing, snapshot, now)).toMatchObject({ gaps: [], unknown: [] })
+    expect(match({ ...listing, description: 'Django' }, snapshot, now)).toBeTruthy()
+    expect(match(empty, snapshot, now)?.unknown).toEqual(unknown)
+    expect(match(listing, earlier, now)).toMatchObject({ gaps: ['Go'], unknown: [] })
+    expect(match({ ...listing, description: 'Django' }, earlier, now)).toBeNull()
+    expect(match(empty, earlier, now)?.unknown).toEqual([...unknown, 'Technologies'])
   })
   it.each([
     { arrangement: 'On-site' as const },
@@ -181,8 +244,8 @@ describe('filters and explanations', () => {
     { title: 'Designer' },
     { title: 'Senior Backend' },
     { description: '3 years of experience in Go' },
-    { description: 'Django' },
     { description: 'Go casino' },
+    { employer: 'Casino Royale' },
   ])('applies %o independently', (change) => {
     expect(match({ ...listing, ...change }, snapshot, now)).toBeNull()
   })

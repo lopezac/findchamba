@@ -10,6 +10,9 @@
 }
 @layer base {
   body {
+    display: flex;
+    flex-direction: column;
+    min-height: 100dvh;
     font-family: 'DM Sans Variable', system-ui, sans-serif;
     background: #f5f6f9;
     color: var(--color-ink);
@@ -132,7 +135,7 @@
 }
 .shell {
   width: min(1320px, 94%);
-  margin: auto;
+  margin-inline: auto;
 }
 header {
   background: white;
@@ -141,9 +144,7 @@ header {
 .topbar,
 nav,
 nav button,
-.tabs-bar,
-.tabs,
-.tabs button {
+.results-bar {
   display: flex;
   align-items: center;
 }
@@ -155,8 +156,7 @@ nav {
   height: 100%;
   gap: clamp(18px, 2.5vw, 38px);
 }
-nav button,
-.tabs button {
+nav button {
   gap: 8px;
   font-weight: 600;
   color: var(--color-secondary);
@@ -165,16 +165,13 @@ nav button,
   white-space: nowrap;
 }
 nav button:hover,
-.tabs button:hover,
 .subtle:hover {
   color: var(--color-primary);
 }
-nav [aria-current],
-.tabs [aria-pressed='true'] {
+nav [aria-current] {
   color: var(--color-ink);
 }
-nav [aria-current]:after,
-.tabs [aria-pressed='true']:after {
+nav [aria-current]:after {
   content: '';
   position: absolute;
   inset: auto 0 -1px;
@@ -183,7 +180,7 @@ nav [aria-current]:after,
   border-radius: 3px 3px 0 0;
 }
 h1.intro,
-.side h1 {
+.discover > h1 {
   font-weight: 800;
 }
 .intro {
@@ -195,8 +192,14 @@ h1.intro,
 main > [role='alert']:first-child {
   margin-top: 18px;
 }
+.page {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
 main {
-  padding-bottom: 32px;
+  flex: 1;
+  padding-bottom: 16px;
 }
 .stack {
   display: flex;
@@ -211,17 +214,50 @@ main {
 .workspace > .stack {
   gap: 12px;
 }
-.search-shortcuts,
-.search-actions {
+/* Target roles and Search jobs sit above the results; the filters are a sidebar or a drawer. */
+.search-bar {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
 }
-.search-form {
+.search-bar [role='alert'] {
+  flex-basis: 100%;
+}
+.search-field {
   display: flex;
-  flex-direction: column;
-  gap: 12px;
+  align-items: center;
+  flex: 1 1 320px;
+  min-width: 0;
+  height: 40px;
+  padding-left: 14px;
+  background: white;
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  cursor: text;
+}
+.search-field:focus-within {
+  border-color: var(--color-primary);
+}
+.search-field:has(input:focus-visible) {
+  outline: 3px solid #4266e080;
+  outline-offset: 2px;
+}
+.search-field > span {
+  flex-shrink: 0;
+  padding-right: 12px;
+  border-right: 1px solid var(--color-line);
+  line-height: 20px;
+  white-space: nowrap;
+}
+.search-field input[data-slot] {
+  height: 100%;
+  border: 0;
+  background: transparent;
+  outline: none;
+}
+.results-bar:empty {
+  display: none;
 }
 .filters {
   display: grid;
@@ -241,35 +277,47 @@ main {
   font-size: 16px;
 }
 .filters legend {
+  display: flex;
+  width: 100%;
   font-weight: 600;
   font-size: 13px;
   margin-bottom: 4px;
 }
+.filters .status {
+  margin-left: auto;
+  font-weight: 400;
+  color: var(--color-secondary);
+}
 .filters .source .board {
   margin-left: auto;
 }
-.naming {
-  display: grid;
-  gap: 10px;
+.filters fieldset > small {
+  display: block;
+  margin-top: 6px;
+  line-height: 1.4;
+}
+.filters .experience {
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-secondary);
+}
+.filter-group summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  font-size: 13px;
+}
+.results-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-left: auto;
 }
 .drawer-backdrop {
   display: none;
-}
-.edit-preferences {
-  margin-left: auto;
-}
-.saved-searches {
-  position: relative;
-}
-.saved-menu {
-  position: absolute;
-  z-index: 2;
-  top: calc(100% + 6px);
-  width: min(360px, 92vw);
-  max-height: 50dvh;
-  overflow-y: auto;
-  box-shadow: 0 10px 32px #11162914;
-  padding: 4px 14px;
 }
 .job-results {
   display: grid;
@@ -295,9 +343,9 @@ main {
   position: relative;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: 12px;
+  gap: 9px;
   align-items: start;
-  padding: 18px 14px;
+  padding: 10px;
 }
 .job-row + .job-row {
   border-top: 1px solid var(--color-line);
@@ -312,9 +360,14 @@ main {
 .job-row:hover {
   background: var(--color-muted);
 }
+.job-title,
+.job-details h2 {
+  text-wrap: balance;
+}
 .job-title {
   font-size: 16px;
   font-weight: 750;
+  line-height: 1.25;
   letter-spacing: -0.35px;
   text-align: left;
 }
@@ -325,6 +378,9 @@ main {
 }
 .job-row :is(a, button:not(.job-title)) {
   position: relative;
+}
+.job-row .tag {
+  padding-block: 0;
 }
 .job-row .board {
   display: none;
@@ -352,20 +408,26 @@ main {
   height: 46px;
   font-size: 17px;
 }
-.tabs {
-  gap: 28px;
-  border-bottom: 1px solid var(--color-line);
-  height: 47px;
+.results-bar {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  min-height: 36px;
 }
-.tabs-bar {
-  gap: 16px;
+.results-bar h2 {
+  font-size: 16px;
 }
-.search-shortcuts {
-  margin-left: auto;
+.run-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font-size: 13px;
+  color: var(--color-secondary);
 }
-.tabs button {
-  padding: 0 3px;
-  font-size: 15px;
+.run-summary > span:not(.tag)::before {
+  content: '·';
+  margin-right: 8px;
 }
 .count,
 .tag {
@@ -385,10 +447,6 @@ main {
 .tag {
   font-weight: 500;
   padding: 1px 9px;
-}
-[aria-pressed='true'] .count {
-  color: var(--color-primary);
-  background: var(--color-accent);
 }
 .empty {
   display: flex;
@@ -431,20 +489,53 @@ main {
 .link:hover {
   text-decoration: underline;
 }
-dialog:has(.preferences) {
+dialog:has(.settings-panel) {
   width: min(820px, 94vw);
   max-height: 95dvh;
 }
-dialog:has(.preferences) > div {
+dialog:has(.settings-panel) > div {
   display: flex;
   flex-direction: column;
   max-height: inherit;
   padding-block: 16px;
 }
-.preferences {
+.settings-panel {
   overflow-y: auto;
   margin: -6px -12px;
   padding: 6px 12px;
+}
+.settings-tabs {
+  display: flex;
+  flex-shrink: 0;
+  gap: 24px;
+  height: 40px;
+  margin: -8px 0 18px;
+  border-bottom: 1px solid var(--color-line);
+}
+.settings-tabs button {
+  position: relative;
+  padding: 0 3px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-secondary);
+}
+.settings-tabs button:hover:not(:disabled) {
+  color: var(--color-primary);
+}
+.settings-tabs button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.settings-tabs [aria-selected='true'] {
+  color: var(--color-ink);
+}
+.settings-tabs [aria-selected='true']:after {
+  content: '';
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 3px;
+  background: var(--color-ink);
+  border-radius: 3px 3px 0 0;
 }
 .check {
   display: flex;
@@ -467,9 +558,6 @@ dialog:has(.preferences) > div {
   flex-shrink: 0;
 }
 @media (min-width: 768px) {
-  .saved-menu {
-    right: 0;
-  }
   .job-results:has(.job-details) {
     grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   }
@@ -488,27 +576,6 @@ dialog:has(.preferences) > div {
   }
 }
 @media (max-width: 940px) {
-  .tabs-bar {
-    flex-wrap: wrap;
-    gap: 12px;
-  }
-  .tabs-bar .tabs {
-    width: 100%;
-  }
-  .search-shortcuts {
-    order: -1;
-    width: 100%;
-    margin-left: 0;
-  }
-  .search-shortcuts > * {
-    flex: auto;
-  }
-  .tabs {
-    gap: 15px;
-  }
-  .tabs button {
-    font-size: 13px;
-  }
   .topbar {
     flex-wrap: wrap;
     height: auto;
@@ -536,16 +603,10 @@ dialog:has(.preferences) > div {
   h1 {
     font-size: 28px;
   }
-  .search-shortcuts > button,
-  .search-shortcuts summary,
-  .search-actions > button[data-slot] {
+  .search-bar button[data-slot] {
     padding-inline: 10px;
     font-size: 13px;
     flex: auto;
-  }
-  .job-row {
-    gap: 9px;
-    padding-inline: 10px;
   }
   .job-title {
     font-size: 15px;
@@ -561,14 +622,11 @@ dialog:has(.preferences) > div {
     justify-content: center;
     padding-bottom: 6px;
   }
-  .tabs {
-    gap: 4px;
-    justify-content: space-between;
+  .results-bar h2 {
+    font-size: 14px;
   }
-  .tabs button {
-    gap: 4px;
-    font-size: 12px;
-    padding-inline: 0;
+  .results-bar button {
+    padding-inline: 4px;
   }
   .count {
     min-width: 17px;
@@ -582,20 +640,41 @@ dialog:has(.preferences) > div {
   }
 }
 @media (min-width: 941px) {
-  body:has(.welcome),
-  main:has(.welcome),
-  .workspace:has(.welcome),
-  .workspace:has(.welcome) > .stack {
+  main:has(.welcome, .discover .job-results),
+  .discover:has(.welcome, .job-results),
+  .discover:has(.welcome, .job-results) > .stack {
     display: flex;
     flex-direction: column;
     flex: 1;
   }
-  body:has(.welcome) {
+  .discover:has(.job-results) {
+    margin-top: 12px;
+  }
+  /* Results fill the first screen and the footer follows below the fold. */
+  .page:has(.discover .job-results) {
     min-height: 100dvh;
   }
-  main:has(.welcome) {
-    margin-block: 0;
-    padding-bottom: 16px;
+  .discover .job-results {
+    /* Fill the available space without growing with long lists. */
+    contain: size;
+    flex: 1;
+    min-height: 320px;
+    grid-template-rows: minmax(0, 1fr);
+    align-items: stretch;
+  }
+  .discover .job-results > .panel {
+    position: static;
+    max-height: none;
+    overflow: auto;
+  }
+  .discover .job-row {
+    padding-block: 8px;
+  }
+  .discover .job-details {
+    padding: 16px;
+  }
+  .discover .job-details > .stack {
+    gap: 12px;
   }
   .workspace:has(.welcome) {
     max-height: 704px;
@@ -606,52 +685,59 @@ dialog:has(.preferences) > div {
   }
 }
 /* Filters stay in a left sidebar on wide screens and open as a left drawer below. */
-@media (min-width: 941px) {
-  .tabs-bar {
-    border-bottom: 1px solid var(--color-line);
-  }
-  .tabs-bar .tabs {
-    height: 46px;
-    border-bottom: 0;
-  }
-}
 @media (min-width: 1100px) {
-  .workspace.discover {
-    display: flex;
-    flex-direction: row;
-    align-items: flex-start;
-    gap: 24px;
-  }
-  .workspace.discover > .stack {
-    flex: 1;
-    min-width: 0;
-  }
-  .workspace:has(.welcome) > .stack {
-    align-self: stretch;
-  }
-  .side {
-    flex: 0 0 252px;
+  main:has(.discover) {
     display: flex;
     flex-direction: column;
-    gap: 12px;
   }
-  .side h1 {
+  /* The title and the search bar share the first row; filters and results fill the rest. */
+  .workspace.discover {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 252px minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    grid-template-areas:
+      'title search'
+      'filters results';
+    gap: 12px 24px;
+  }
+  .discover > h1 {
+    grid-area: title;
     display: flex;
     align-items: center;
-    height: 46px;
-    margin: 0 0 1px;
+    height: 40px;
+    margin: 0;
   }
+  .search-form {
+    display: contents;
+  }
+  .search-bar {
+    grid-area: search;
+    align-self: start;
+  }
+  .workspace.discover > .stack {
+    grid-area: results;
+  }
+  /* The sidebar fills its row and scrolls the filters. */
   .sidebar {
-    padding: 16px;
+    grid-area: filters;
+    contain: size;
+    min-height: 360px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
     background: white;
     border: 1px solid var(--color-line);
     border-radius: 14px;
   }
-  .search-form {
-    gap: 14px;
-  }
   .filters {
-    gap: 12px;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-gutter: stable;
+    padding: 16px 8px 16px 16px;
+    gap: 14px;
   }
   .filters label {
     gap: 5px;
@@ -659,20 +745,13 @@ dialog:has(.preferences) > div {
   .filters input[data-slot] {
     height: 36px;
   }
+  .search-note {
+    padding: 10px 16px;
+    border-top: 1px solid var(--color-line);
+    text-align: center;
+  }
   .filters .source {
     padding-block: 3px;
-  }
-  .search-actions {
-    padding-top: 14px;
-    border-top: 1px solid var(--color-line);
-  }
-  .search-submit {
-    width: 100%;
-  }
-  .save-search {
-    height: 32px;
-    padding-inline: 10px;
-    font-size: 13px;
   }
   .filters-toggle,
   .drawer-only {
@@ -683,14 +762,15 @@ dialog:has(.preferences) > div {
   }
 }
 @media (max-width: 1099px) {
-  .side {
-    display: contents;
-  }
-  .side h1 {
+  .discover > h1 {
     margin-bottom: 14px;
   }
-  .sidebar {
+  .search-form {
     margin-bottom: 14px;
+  }
+  .search-note {
+    display: block;
+    margin-top: 8px;
   }
   .filters {
     position: fixed;
@@ -721,12 +801,6 @@ dialog:has(.preferences) > div {
   }
   body:has(.filters[data-open='true']) {
     overflow: hidden;
-  }
-  .naming {
-    padding: 12px;
-    background: white;
-    border: 1px solid var(--color-line);
-    border-radius: 14px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

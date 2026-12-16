@@ -3,6 +3,7 @@ import {
   type Snapshot,
   type Evidence,
   type Preferences,
+  roleSpelling,
   runFilters,
   split,
 } from './model'
@@ -10,12 +11,13 @@ import {
 const normalized = (s: string) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').trim()
 const names = new Intl.DisplayNames('en', { type: 'region', fallback: 'none' })
 const countries = new Map<string, string>()
+const isoCodes = new Map<string, string>()
 for (const a of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
   for (const b of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
     const label = names.of(a + b)
     if (label) {
       countries.set(normalized(label), a + b)
-      countries.set((a + b).toLowerCase(), a + b)
+      isoCodes.set((a + b).toLowerCase(), a + b)
     }
   }
 }
@@ -42,7 +44,36 @@ const regions: Record<string, string> = {
   'central america': central,
   centroamerica: central,
   americas: latin + ' US CA',
+  amer: latin + ' US CA',
   'north america': 'CA MX US',
+}
+const anywhere = ['worldwide', 'anywhere', 'global', 'world', 'anywhere in the world']
+// Labels such as "Remote - LATAM", "Buenos Aires, Argentina" or "USA, Canada, USA timezones".
+const separators = /[,;|/()[\]]|\s[-–—]\s|\bor\b/
+const filler =
+  /\b(?:remote|hybrid|on-?site|in-office|office|fully|anywhere in|based in|time ?zones?)\b/g
+function placeName(part: string) {
+  const key = part.trim().replace(/[- ]only$/, '')
+  if (anywhere.includes(key)) return key
+  return key
+    .replace(filler, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/[- ]only$/, '')
+}
+function inPlace(key: string, country: string, code: string | undefined, alone: boolean) {
+  // Two-letter codes count only alone: "Little Rock, AR" is in the United States.
+  if (anywhere.includes(key) || (key === normalized(country) && (alone || key.length > 2)))
+    return true
+  if (!code) return null
+  if (Object.hasOwn(regions, key)) return regions[key].split(' ').includes(code)
+  if (
+    ['emea', 'europe', 'asia', 'apac', 'africa', 'eu', 'oceania'].includes(key) &&
+    latin.split(' ').includes(code)
+  )
+    return false
+  const found = countries.get(key) ?? (alone ? isoCodes.get(key) : undefined)
+  return found ? found === code : null
 }
 const offsets: Record<string, number[]> = {
   AR: [-3],
@@ -56,22 +87,13 @@ const offsets: Record<string, number[]> = {
   CA: [-3.5, -4, -5, -6, -7, -8],
 }
 export function eligibility(country: string, locations: string[], zones?: number[]) {
-  const code = countries.get(normalized(country))
+  const own = normalized(country)
+  const code = countries.get(own) ?? isoCodes.get(own)
+  // A label qualifies through any place it lists and fails only through a known one.
   const matches = locations.map((label) => {
-    const key = normalized(label).replace(/[- ]only$/, '')
-    if (
-      ['worldwide', 'anywhere', 'global', 'world', 'anywhere in the world'].includes(key) ||
-      key === normalized(country)
-    )
-      return true
-    if (!code) return null
-    if (Object.hasOwn(regions, key)) return regions[key].split(' ').includes(code)
-    if (
-      ['emea', 'europe', 'asia', 'apac', 'africa', 'eu', 'oceania'].includes(key) &&
-      latin.split(' ').includes(code)
-    )
-      return false
-    return countries.has(key) ? countries.get(key) === code : null
+    const keys = normalized(label).split(separators).map(placeName).filter(Boolean)
+    const found = keys.map((key) => inPlace(key, country, code, keys.length === 1))
+    return found.includes(true) ? true : found.includes(false) ? false : null
   })
   if (matches.length && matches.every((v) => v === false)) return false
   if (zones?.length) {
@@ -139,11 +161,12 @@ function contains(text: string, word: string) {
 export function match(p: Posting, input: Snapshot, at: number): Evidence | null {
   const { profile, criteria: c } = input
   const filters = runFilters(input)
-  const role = split(c.roles).find((r) => normalized(p.title).includes(normalized(r)))
+  const title = roleSpelling(normalized(p.title), '')
+  const role = split(c.roles).find((r) => title.includes(roleSpelling(normalized(r), '')))
   if (!role) return null
   const text = [p.title, p.description, ...(p.tags ?? [])].join(' ')
   if (split(c.exclude).some((word) => contains(text + ' ' + p.employer, word))) return null
-  const reasons = ['Title contains “' + role + '”']
+  const reasons = ['Title matches “' + role + '”']
   const unknown: string[] = []
   const eligible = eligibility(profile.country, p.location, p.offsets)
   if (filters.eligible && eligible === false) return null
@@ -173,7 +196,8 @@ export function match(p: Posting, input: Snapshot, at: number): Evidence | null 
       return null
     reasons.push('Experience: ' + minimum + '+ years')
   }
-  const requested = split(c.technologies)
+  // A retry keeps the technology filter of runs from before it was removed.
+  const requested = split(c.technologies ?? '')
   const found = requested.filter((skill) => contains(text, skill))
   if (requested.length && !found.length) {
     if (p.tags?.length || p.description.trim()) return null

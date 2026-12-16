@@ -1,13 +1,5 @@
 import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
-import type {
-  Criteria,
-  Evidence,
-  Facts,
-  Profile,
-  Snapshot,
-  Status,
-  StoredPreferences,
-} from './model'
+import type { Evidence, Facts, Profile, Snapshot, Status, StoredPreferences } from './model'
 
 const pk = () => integer().primaryKey()
 const ref = (key: string) => integer(key).notNull()
@@ -18,15 +10,7 @@ export const profiles = sqliteTable('profile', {
   background: text({ mode: 'json' }).$type<Omit<Profile, 'country'>>().notNull(),
   preferences: text({ mode: 'json' }).$type<StoredPreferences>().notNull(),
 })
-export const searches = sqliteTable('saved_search', {
-  id: pk(),
-  name: text().notNull(),
-  criteria: text({ mode: 'json' }).$type<Criteria>().notNull(),
-})
-export const selections = sqliteTable('search_source', {
-  searchId: ref('search_id'),
-  providerId: ref('provider_id'),
-})
+// saved_search and search_source stay in the schema for runs started from saved searches.
 export const runs = sqliteTable('search_run', {
   id: pk(),
   batch: text().notNull(),
@@ -53,7 +37,6 @@ export const jobs = sqliteTable('job', {
   discovered: integer('discovered_at'),
   viewed: integer('viewed_at'),
   dismissed: flag('dismissed'),
-  notes: text().notNull().default(''),
 })
 export const listings = sqliteTable('listing', {
   id: pk(),
@@ -84,7 +67,6 @@ export const attempts = sqliteTable('application', {
   jobId: ref('job_id'),
   key: text('first_key').notNull(),
   followUp: text('follow_up_on'),
-  notes: text().notNull().default(''),
 })
 export const events = sqliteTable('application_event', {
   id: pk(),
