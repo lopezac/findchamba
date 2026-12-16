@@ -1,25 +1,35 @@
 import { careerCodes, careerLink, type CareerCode, type CareerPage, type Code } from './model'
 
 // Public career pages for new searches. Started on 2026-12-16 from the company list of
-// the job-radar project (MIT). Boards without current openings stay. Remove boards that disappear.
+// the job-radar project (MIT). The same day added employers that job-radar found through
+// Remote Rocketship, and companies from remoteintech/remote-jobs whose boards had development
+// jobs open to Argentina. Boards without current openings stay. Remove boards that disappear.
 const boards: Record<CareerCode, string[]> = {
   greenhouse: [
     'airtable',
+    'brave',
+    'canonical',
     'clara',
     'cloudflare',
     'datadog',
+    'futurhealth',
     'gitlab',
     'gofasti',
+    'greenhouse',
     'intercom',
     'knowbe4',
+    'launchpotato',
     'lifted',
     'mercury',
+    'newsweek',
     'nortal',
     'payoneer',
     'praxent',
     'reltio',
     'remote',
     'santex',
+    'securityscorecard',
+    'sezzle',
     'telnyx54',
     'turing',
     'twilio',
@@ -29,6 +39,7 @@ const boards: Record<CareerCode, string[]> = {
     'wizeline',
   ],
   lever: [
+    'Allata',
     'bluecoding',
     'bluelightconsulting',
     'ciandt',
@@ -46,6 +57,7 @@ const boards: Record<CareerCode, string[]> = {
     'andela',
     'belvo',
     'buffer',
+    'capchase',
     'clickup',
     'close',
     'deel',
@@ -58,11 +70,18 @@ const boards: Record<CareerCode, string[]> = {
     'n8n',
     'notion',
     'nubank',
+    'pasito',
+    'percona',
     'perplexity',
     'posthog',
+    'railway',
     'ramp',
     'replit',
+    'resend',
+    'revenuecat',
+    'searchapi',
     'sierra',
+    'silver',
     'supabase',
     'truelogic',
     'vercel',
