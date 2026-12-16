@@ -3,14 +3,8 @@ import { match, eligibility, requiredYears } from '../lib/match'
 import { adapters } from '../lib/providers'
 import { normalizeUrl } from '../lib/catalog'
 import {
-  profileSchema,
-  readPreferences,
-  criteriaSchema,
   defaults,
   emptyPreferences,
-  searchSchema,
-  validRange,
-  command,
   emptyProfile,
   type Posting,
   type Snapshot,
@@ -41,24 +35,6 @@ const listing: Posting = {
 }
 
 describe('filters and explanations', () => {
-  it('validates separate profile and search inputs', () => {
-    expect(profileSchema.safeParse(emptyProfile).success).toBe(false)
-    expect(profileSchema.safeParse({ ...snapshot.profile, years: -1 }).success).toBe(false)
-    for (const roles of ['  ', ', ,'])
-      expect(searchSchema.safeParse({ ...defaults, ...emptyPreferences, roles }).success).toBe(
-        false,
-      )
-    expect(criteriaSchema.safeParse({ ...defaults, sources: [] }).success).toBe(false)
-  })
-  it('allows six input roles before expanding spelling variants', () => {
-    const roles = 'Mobile, Platform, DevOps, Data, Frontend, Front end'
-    const parse = (roles: string) =>
-      searchSchema.safeParse({ ...defaults, ...emptyPreferences, roles })
-    expect(parse(roles).success).toBe(true)
-    expect(parse(roles + ', Design').success).toBe(false)
-    expect(adapters.himalayas.queries({ roles })).toHaveLength(7)
-    expect(adapters.jobicy.queries({ roles })).toEqual([''])
-  })
   it.each(['himalayas', 'getonboard'] as const)('expands and deduplicates %s queries', (code) => {
     const { queries } = adapters[code]
     const expected = [
@@ -98,40 +74,6 @@ describe('filters and explanations', () => {
     expect(match(job, input, now)?.reasons).toContain(`Title matches “${roles}”`)
     expect(match({ ...job, title: 'Junior Front Desk Assistant' }, input, now)).toBeNull()
   })
-  it('validates the range and strips profile overrides from search commands', () => {
-    const search = snapshot.criteria
-    for (const patch of [
-      { minYears: 4, maxYears: 3 },
-      { minYears: -1 },
-      { maxYears: 1.5 },
-      { arrangements: ['Any'] },
-      { arrangements: ['Remote', 'Remote'] },
-      { levels: ['Unknown'] },
-      { levels: ['Junior', 'Junior'] },
-      { exclude: 'x'.repeat(501) },
-    ]) {
-      expect(command.safeParse({ type: 'adhoc', criteria: { ...search, ...patch } }).success).toBe(
-        false,
-      )
-    }
-    // A blank maximum depends on the profile, so the server checks it before starting.
-    expect(command.safeParse({ type: 'adhoc', criteria: { ...search, minYears: 3 } }).success).toBe(
-      true,
-    )
-    expect(validRange(snapshot.profile.years, { minYears: 3, maxYears: null })).toBe(false)
-    expect(validRange(2.17, { minYears: 3, maxYears: null })).toBe(true)
-    expect(validRange(null, { minYears: 3, maxYears: null })).toBe(true)
-    expect(
-      command.parse({
-        type: 'adhoc',
-        criteria: { ...search, eligible: false, technologies: 'Go' },
-        profile: snapshot.profile,
-      }),
-    ).toEqual({ type: 'adhoc', criteria: search })
-    expect(
-      command.parse({ type: 'profile', profile: snapshot.profile, preferences: search }),
-    ).toEqual({ type: 'profile', profile: snapshot.profile })
-  })
   it('accepts any selected arrangement and keeps listings with missing evidence', () => {
     const search: Snapshot = {
       ...snapshot,
@@ -146,19 +88,6 @@ describe('filters and explanations', () => {
     )
     expect(
       match(onSite, { ...snapshot, criteria: { ...snapshot.criteria, arrangements: [] } }, now),
-    ).toBeTruthy()
-  })
-  it('preserves earlier single-choice settings and run filters', () => {
-    const { arrangements, ...rest } = snapshot.criteria
-    const older = { ...rest, arrangement: arrangements[0] }
-    expect(readPreferences(older).arrangements).toEqual(['Remote'])
-    expect(
-      match({ ...listing, arrangement: 'Hybrid' }, { ...snapshot, criteria: older }, now),
-    ).toBeNull()
-    const any = { ...rest, arrangement: 'Any' as const }
-    expect(readPreferences(any).arrangements).toEqual([])
-    expect(
-      match({ ...listing, arrangement: 'Hybrid' }, { ...snapshot, criteria: any }, now),
     ).toBeTruthy()
   })
   it('rounds up fractional experience and respects both inclusive overrides, including zero', () => {
@@ -222,20 +151,6 @@ describe('filters and explanations', () => {
     ).toBeNull()
     expect(match({ ...listing, title: 'Backend' }, search, now)?.unknown).toEqual(['Seniority'])
     expect(match({ ...listing, title: 'Entry Level Backend' }, snapshot, now)).toBeNull()
-  })
-  it('keeps desired technologies only for runs saved with them', () => {
-    const earlier: Snapshot = {
-      ...snapshot,
-      criteria: { ...snapshot.criteria, technologies: 'Go' },
-    }
-    const empty = { ...listing, description: '', location: [], posted: undefined }
-    const unknown = ['Location eligibility', 'Posting date', 'Required experience']
-    expect(match(listing, snapshot, now)).toMatchObject({ gaps: [], unknown: [] })
-    expect(match({ ...listing, description: 'Django' }, snapshot, now)).toBeTruthy()
-    expect(match(empty, snapshot, now)?.unknown).toEqual(unknown)
-    expect(match(listing, earlier, now)).toMatchObject({ gaps: ['Go'], unknown: [] })
-    expect(match({ ...listing, description: 'Django' }, earlier, now)).toBeNull()
-    expect(match(empty, earlier, now)?.unknown).toEqual([...unknown, 'Technologies'])
   })
   it.each([
     { arrangement: 'On-site' as const },

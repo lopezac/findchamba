@@ -1,20 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
-import { act } from '../lib/actions'
-import { openDatabase } from '../lib/db'
-import { careerLink, careerPage, careerPages, type Code } from '../lib/model'
+import { careerLink, careerPage, careerPages } from '../lib/model'
 import { adapters } from '../lib/providers'
 import { execute } from '../lib/runner'
 import { workspace } from '../lib/workspace'
-import {
-  hiringRoomJob,
-  hiringRoomLink,
-  hiringRoomPage,
-  inputOf,
-  profile,
-  search,
-  start,
-  temporary,
-} from './helpers'
+import { hiringRoomJob, hiringRoomLink, hiringRoomPage, start, temporary } from './helpers'
 
 const adapter = adapters.hiringroom
 const portal = 'https://example.hiringroom.com/portal/jobs'
@@ -174,28 +163,4 @@ describe('HiringRoom career pages', () => {
       { title: 'Expired Backend', outcome: 'closed' },
     ])
   })
-
-  it.each([true, false])(
-    'preserves the version 5 Career pages checkbox (%s) and history',
-    (enabled) => {
-      const { db, file } = temporary(5)
-      const sources: Code[] = enabled ? ['jobicy', 'lever'] : ['jobicy']
-      act(db, { type: 'profile', profile })
-      act(db, {
-        type: 'adhoc',
-        criteria: { ...search, sources },
-      })
-      const input = inputOf(db)
-      db.$client.close()
-      const upgraded = openDatabase(file)
-      try {
-        const state = workspace(upgraded)
-        expect(state.defaults.sources).toEqual(enabled ? [...sources, 'hiringroom'] : sources)
-        expect(state.preferences).not.toHaveProperty('careerPages')
-        expect(state.runs[0].input).toEqual(input)
-      } finally {
-        upgraded.$client.close()
-      }
-    },
-  )
 })

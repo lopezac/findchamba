@@ -70,15 +70,13 @@ You can also authorize an [external agent](AGENTS.md#working-with-application-re
 
 FindChamba uses one Next.js App Router project with React, strict TypeScript, Tailwind CSS and local shadcn/ui components. Zod validates browser and provider inputs. Drizzle and SQLite store local records. The [migrations](migrations/) define durable constraints.
 
-Run the same checks as [CI](.github/workflows/ci.yml) after installing dependencies. The browser suite starts and restarts the built app on port 3278. Both test suites use temporary databases and synthetic provider responses.
+Run the same checks as [CI](.github/workflows/ci.yml) after installing dependencies. The tests cover provider adapters, search runs, matching and database upgrades. They use temporary databases and synthetic provider responses.
 
 ```sh
 npm run typecheck
 npm run lint
 npm test
 npm run build
-npx playwright install chromium
-npm run test:e2e
 ```
 
 ## Contributing

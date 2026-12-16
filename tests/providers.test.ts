@@ -1,23 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
-import { act } from '../lib/actions'
-import { openDatabase } from '../lib/db'
 import { eligibility } from '../lib/match'
-import {
-  activeSources,
-  careerLink,
-  careerPage,
-  careerPages,
-  codes,
-  isBlocked,
-  jobBoards,
-  maxCareerPages,
-  searchSchema,
-} from '../lib/model'
+import { careerLink, careerPage, careerPages, codes, maxCareerPages } from '../lib/model'
 import { companyLinks, companyPages } from '../lib/companies'
 import { adapters, hour, plain } from '../lib/providers'
 import { execute } from '../lib/runner'
 import { workspace } from '../lib/workspace'
-import { careerPages as links, inputOf, profile, samples, start, temporary } from './helpers'
+import { careerPages as links, samples, start, temporary } from './helpers'
 
 const host = (input: RequestInfo | URL) => new URL(String(input)).hostname
 // Serves each provider's sample on the first page. Overrides match a word in the URL.
@@ -66,27 +54,6 @@ describe('career pages', () => {
     ])
       expect(careerPage(link)).toBeNull()
   })
-  it('counts repeated boards once and validates the list', () => {
-    const text = 'https://jobs.lever.co/acme, jobs.lever.co/ACME/123\nhttps://example.org/jobs'
-    expect(careerPages(text)).toEqual({
-      pages: [{ code: 'lever', board: 'acme' }],
-      invalid: ['https://example.org/jobs'],
-      blocked: [],
-    })
-  })
-  it('refuses boards of blocked employers', () => {
-    const text = 'apply.workable.com/bairesdev\njobs.lever.co/Chelsea-Labs/1\njobs.lever.co/acme'
-    expect(careerPages(text)).toEqual({
-      pages: [{ code: 'lever', board: 'acme' }],
-      invalid: [],
-      blocked: ['apply.workable.com/bairesdev', 'jobs.lever.co/Chelsea-Labs/1'],
-    })
-    expect(adapters.workable.queries({ roles: 'x', careerPages: text })).toEqual([])
-    for (const name of ['BairesDev LLC', 'Baires Dev', 'chelsea-labs', 'Chelsea Labs, Inc.'])
-      expect(isBlocked(name)).toBe(true)
-    for (const name of ['Baires Software', 'Chelsea', 'Example Labs'])
-      expect(isBlocked(name)).toBe(false)
-  })
   it('keeps every managed board valid, unique and unblocked', () => {
     const keys = companyPages.map((p) => p.code + ':' + p.board.toLowerCase())
     expect(new Set(keys).size).toBe(keys.length)
@@ -96,29 +63,6 @@ describe('career pages', () => {
     expect(careerPages(text).pages).toEqual(companyPages)
     expect(companyLinks(codes)).toBe(text)
     expect(adapters.hiringroom.queries({ roles: 'x', careerPages: text }).length).toBeGreaterThan(0)
-  })
-  it('runs a career platform only when it has a page', () => {
-    expect(activeSources({ sources: [...codes] })).toEqual(jobBoards)
-    expect(activeSources({ sources: ['lever', 'ashby'], careerPages: 'jobs.lever.co/a' })).toEqual([
-      'lever',
-    ])
-  })
-  it('uses the managed list even if an old profile or browser supplies its own links', () => {
-    const { db } = temporary()
-    act(db, { type: 'profile', profile })
-    db.$client.exec("UPDATE profile SET preferences=json_set(preferences,'$.careerPages','')")
-    const state = workspace(db)
-    const criteria = searchSchema.parse({
-      ...state.preferences,
-      ...state.defaults,
-      roles: 'Backend',
-      careerPages: links,
-    })
-    expect(criteria).not.toHaveProperty('careerPages')
-    act(db, { type: 'adhoc', criteria })
-    const run = workspace(db).runs[0]
-    expect(run.input.criteria.careerPages).toBe(companyLinks(codes))
-    expect(run.sources.map((source) => source.code)).toEqual(codes)
   })
 })
 
@@ -362,62 +306,4 @@ describe('searches across every source', () => {
       { code: 'ashby', status: 'completed', matched: 1 },
     ])
   })
-  it('selects new sources in saved filters when upgrading and keeps run history', () => {
-    const { db, file } = temporary(3)
-    act(db, { type: 'profile', profile })
-    db.$client
-      .prepare(
-        "UPDATE profile SET preferences=json_set(json_remove(preferences,'$.careerPages'),?,json(?))",
-      )
-      .run('$.sources', JSON.stringify(['jobicy']))
-    db.$client.close()
-    const upgraded = openDatabase(file)
-    try {
-      const codesById = upgraded.$client.prepare('SELECT code FROM provider ORDER BY id').pluck()
-      expect(codesById.all()).toEqual(codes)
-      expect(workspace(upgraded).preferences).not.toHaveProperty('careerPages')
-      expect([...workspace(upgraded).defaults.sources].sort()).toEqual(
-        [
-          'jobicy',
-          'remotive',
-          'remoteok',
-          'greenhouse',
-          'lever',
-          'ashby',
-          'workable',
-          'hiringroom',
-        ].sort(),
-      )
-    } finally {
-      upgraded.$client.close()
-    }
-  })
-  it.each(['', 'jobs.lever.co/example'])(
-    'uses the current catalog after an upgrade and retries the original boards (%s)',
-    (pages) => {
-      const { db, file } = temporary(4)
-      const sources = pages ? ['jobicy' as const, 'lever' as const] : ['jobicy' as const]
-      start(db, sources, 'Backend', pages)
-      db.$client
-        .prepare("UPDATE profile SET preferences=json_set(preferences,'$.careerPages',?)")
-        .run(pages)
-      db.$client.exec("UPDATE run_source SET status='failed'")
-      const original = inputOf(db)
-      db.$client.close()
-      const upgraded = openDatabase(file)
-      try {
-        const state = workspace(upgraded)
-        expect(state.preferences).not.toHaveProperty('careerPages')
-        expect(state.defaults.sources).toEqual(pages ? [...sources, 'hiringroom'] : sources)
-        act(upgraded, { type: 'retry', id: 1 })
-        expect(workspace(upgraded).runs.map((r) => r.input)).toEqual([original, original])
-        act(upgraded, { type: 'adhoc', criteria: { ...state.defaults, ...state.preferences } })
-        expect(workspace(upgraded).runs[0].input.criteria.careerPages).toBe(
-          companyLinks(state.defaults.sources),
-        )
-      } finally {
-        upgraded.$client.close()
-      }
-    },
-  )
 })

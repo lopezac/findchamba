@@ -93,4 +93,4 @@ Read `application_state.status` and `applied_on` for the current outcome and sub
 
 For documentation changes, check relative links and run `git diff --check` for tracked changes or `git diff --cached --check` for staged changes. Review new files as well.
 
-Add automated tests with each working path. Use fixed provider responses, real temporary SQLite databases for persistence and browser tests for complete user journeys. Document setup and checks in the README as commands become available.
+Keep tests few and limited to what FindChamba must get right: provider adapters, search runs (request bounds, caching and failed sources), matching and upgrades of populated databases. Use fixed provider responses and real temporary SQLite databases. Do not add browser tests, or tests for the UI, settings, CV autofill or application tracking, unless the user asks. Update the README when the checks change.
