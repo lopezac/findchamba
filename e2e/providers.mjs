@@ -176,7 +176,7 @@ globalThis.fetch = async (input, init) => {
     case 'remoteok.com':
       return Response.json([{ legal: 'Synthetic API notice' }])
     case 'api.lever.co':
-      if (!url.pathname.endsWith('/example')) return new Response(null, { status: 404 })
+      if (!url.pathname.endsWith('/example')) return Response.json([])
       return Response.json([
         {
           id: 'integration-1',
@@ -188,7 +188,11 @@ globalThis.fetch = async (input, init) => {
         },
       ])
     case 'boards-api.greenhouse.io':
-      return new Response(null, { status: 404 })
+      if (url.pathname.endsWith('/missing/jobs')) return new Response(null, { status: 404 })
+      return Response.json({ jobs: [] })
+    case 'api.ashbyhq.com':
+    case 'apply.workable.com':
+      return Response.json({ jobs: [] })
     default:
       throw new Error('Unexpected external request')
   }

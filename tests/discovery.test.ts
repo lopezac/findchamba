@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import { act } from '../lib/actions'
+import { suggestedLinks } from '../lib/companies'
 import { openDatabase, expire } from '../lib/db'
 import { codes, command, emptyPreferences, jobBoards, rangeMessage, type Code } from '../lib/model'
 import { adapters, hour } from '../lib/providers'
@@ -266,17 +267,19 @@ it('remembers the last search, uses the current profile and keeps the original i
 
 it('saves a profile before the first search and checks the range against its experience', () => {
   const { db } = temporary()
+  const initial = { ...emptyPreferences, careerPages: suggestedLinks }
+  expect(workspace(db).preferences).toEqual(initial)
   act(db, { type: 'profile', profile })
   expect(workspace(db)).toMatchObject({
     profile,
-    preferences: emptyPreferences,
+    preferences: initial,
     defaults: criteria,
   })
   expect(() => act(db, { type: 'adhoc', criteria: { ...search, minYears: 3 } })).toThrow(
     rangeMessage,
   )
   expect(workspace(db).runs).toHaveLength(0)
-  expect(workspace(db).preferences).toEqual(emptyPreferences)
+  expect(workspace(db).preferences).toEqual(initial)
   act(db, { type: 'adhoc', criteria: { ...search, minYears: 3, maxYears: 4 } })
   expect(workspace(db).runs[0].input.criteria).toMatchObject({ minYears: 3, maxYears: 4 })
 })

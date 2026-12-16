@@ -1,5 +1,6 @@
 import { and, eq, isNull, sql } from 'drizzle-orm'
 import type { DB } from './db'
+import { suggestedLinks } from './companies'
 import {
   activeSources,
   type Command,
@@ -25,9 +26,12 @@ function requireRow<T>(value: T | undefined): T {
 }
 export function settings(db: DB) {
   const row = db.select().from(profiles).get()
+  const preferences = row ? readPreferences(row.preferences) : { ...emptyPreferences }
+  // Seed Discover only. Historical snapshots and retries use their original links.
+  if (!row || !('careerPages' in row.preferences)) preferences.careerPages = suggestedLinks
   return {
     profile: row ? { ...row.background, country: row.country } : emptyProfile,
-    preferences: row ? readPreferences(row.preferences) : emptyPreferences,
+    preferences,
     defaults: row ? criteriaSchema.parse(row.preferences) : defaults,
   }
 }

@@ -9,6 +9,7 @@ export const migrations = [
   '002-tracking.sql',
   '003-applied-only.sql',
   '004-sources.sql',
+  '005-career-defaults.sql',
 ]
 export function openDatabase(path: string, target = migrations.length) {
   if (!isAbsolute(path)) throw new Error('Use an absolute database path')

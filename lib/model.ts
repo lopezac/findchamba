@@ -32,7 +32,9 @@ export const isCareer = (code: Code): code is CareerCode =>
   (careerCodes as readonly Code[]).includes(code)
 export const jobBoards = codes.filter((code) => !isCareer(code))
 export const maxCareerPages = 100
+export const maxCareerText = 20000
 export type CareerPage = { code: CareerCode; board: string }
+export const careerKey = ({ code, board }: CareerPage) => code + ':' + board.toLowerCase()
 const careerHosts: Record<CareerCode, RegExp> = {
   greenhouse: /^(?:job-)?boards\.greenhouse\.io$/,
   lever: /^jobs\.lever\.co$/,
@@ -71,17 +73,27 @@ export function careerPage(link: string): CareerPage | null {
   const board = path === 'embed' ? url.searchParams.get('for') : path
   return code && board && /^[a-z\d][\w.-]{0,99}$/i.test(board) ? { code, board } : null
 }
+const boardLinks = (text: string) => text.split(/[\s,]+/).filter(Boolean)
+/** Remove every link to this board, including job URLs. Keep unrelated input intact. */
+export function removeCareerPage(text: string, target: CareerPage) {
+  const key = careerKey(target)
+  return boardLinks(text)
+    .filter((link) => {
+      const page = careerPage(link)
+      return !page || careerKey(page) !== key
+    })
+    .join('\n')
+}
 /** Career pages are separated by lines, spaces or commas. Repeated boards count once. */
 export function careerPages(text: string) {
   const pages = new Map<string, CareerPage>()
   const invalid: string[] = []
   const blocked: string[] = []
-  for (const link of text.split(/[\s,]+/).filter(Boolean)) {
+  for (const link of boardLinks(text)) {
     const page = careerPage(link)
-    const key = page ? page.code + ':' + page.board.toLowerCase() : ''
     if (!page) invalid.push(link)
     else if (isBlocked(page.board)) blocked.push(link)
-    else if (!pages.has(key)) pages.set(key, page)
+    else if (!pages.has(careerKey(page))) pages.set(careerKey(page), page)
   }
   return { pages: [...pages.values()], invalid, blocked }
 }
@@ -161,7 +173,7 @@ export const preferencesSchema = z.object({
   careerPages: z
     .string()
     .trim()
-    .max(20000)
+    .max(maxCareerText)
     .superRefine((text, ctx) => {
       const { pages, invalid, blocked } = careerPages(text)
       if (blocked.length)

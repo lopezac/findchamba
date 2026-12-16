@@ -3,6 +3,7 @@ import { Building2, ChevronDown, Search as SearchIcon, SlidersHorizontal, X } fr
 import {
   arrangements,
   careerCodes,
+  careerKey,
   careerLink,
   careerPages,
   codes,
@@ -12,9 +13,12 @@ import {
   emptyPreferences,
   experienceLimit,
   levels,
+  maxCareerPages,
+  maxCareerText,
   maxTargetRoles,
   providers,
   rangeMessage,
+  removeCareerPage,
   searchSchema,
   validRange,
   type Search,
@@ -85,8 +89,20 @@ export function SearchForm({ initial, years, ready, openSettings, send, busy }: 
   ].filter(Boolean).length
   const changed = fingerprint(search) !== fingerprint(initial)
   const links = careerPages(search.careerPages)
-  const added = new Set(links.pages.map((p) => p.code + ':' + p.board.toLowerCase()))
-  const missing = suggestedPages.filter((p) => !added.has(p.code + ':' + p.board.toLowerCase()))
+  const added = new Set(links.pages.map(careerKey))
+  const missing = suggestedPages.filter((p) => !added.has(careerKey(p)))
+  const restored = [search.careerPages.trimEnd(), ...missing.map(careerLink)]
+    .filter(Boolean)
+    .join('\n')
+  const overLimit = added.size + missing.length > maxCareerPages || restored.length > maxCareerText
+  function editLinks(text: string) {
+    // Turn on the first board, but keep a disabled list off when editing or restoring it.
+    const first = !links.pages.length && careerPages(text).pages.length > 0
+    change({
+      careerPages: text,
+      sources: first ? choose(search.sources, careerCodes, true) : search.sources,
+    })
+  }
   const automatic = experienceLimit(years, null)
   const [error, setError] = useState('')
   async function submit(e: FormEvent<HTMLFormElement>) {
@@ -311,19 +327,12 @@ export function SearchForm({ initial, years, ready, openSettings, send, busy }: 
             <label className="pt-2">
               <span className="sr-only">Career page links</span>
               <textarea
-                rows={4}
+                rows={5}
+                className="text-xs"
                 spellCheck={false}
                 placeholder={'https://jobs.lever.co/example\nhttps://boards.greenhouse.io/example'}
                 value={search.careerPages}
-                onChange={(e) => {
-                  const text = e.target.value
-                  // The first recognized link turns career pages on.
-                  const first = !links.pages.length && careerPages(text).pages.length > 0
-                  change({
-                    careerPages: text,
-                    sources: first ? choose(search.sources, careerCodes, true) : search.sources,
-                  })
-                }}
+                onChange={(e) => editLinks(e.target.value)}
               />
               <small>
                 {links.blocked.length
@@ -334,38 +343,55 @@ export function SearchForm({ initial, years, ready, openSettings, send, busy }: 
               </small>
             </label>
             {missing.length > 0 && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="mt-2 w-full"
-                onClick={() =>
-                  change({
-                    careerPages: [search.careerPages.trimEnd(), ...missing.map(careerLink)]
-                      .filter(Boolean)
-                      .join('\n'),
-                    sources: choose(search.sources, careerCodes, true),
-                  })
-                }
-              >
-                Add {missing.length} suggested {missing.length > 1 ? 'companies' : 'company'}
-              </Button>
+              <>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="mt-2 w-full h-auto whitespace-normal py-1.5"
+                  disabled={overLimit}
+                  onClick={() => editLinks(restored)}
+                >
+                  Restore suggested companies
+                </Button>
+                {overLimit && (
+                  <small className="block mt-1">
+                    Remove some links first. The list can hold up to {maxCareerPages} boards and{' '}
+                    {maxCareerText.toLocaleString('en-US')} characters.
+                  </small>
+                )}
+              </>
             )}
             {links.pages.length > 0 && (
-              <dl className="career-list" aria-label="Added companies">
+              <div className="mt-3 grid gap-1">
+                <small>Open a platform to remove boards.</small>
                 {careerCodes.map((code) => {
                   const boards = links.pages.filter((p) => p.code === code)
+                  if (!boards.length) return null
                   return (
-                    boards.length > 0 && (
-                      <div key={code}>
-                        <dt>
-                          {providers[code]} · {boards.length}
-                        </dt>
-                        <dd>{boards.map((p) => p.board).join(', ')}</dd>
+                    <details key={code}>
+                      <summary className="py-1">
+                        {providers[code]}
+                        <span className="status">{boards.length}</span>
+                        <ChevronDown size={16} />
+                      </summary>
+                      <div className="flex flex-wrap gap-1 py-1">
+                        {boards.map((page) => (
+                          <button
+                            key={page.board}
+                            type="button"
+                            aria-label={`Remove ${page.board} from ${providers[code]}`}
+                            className="flex max-w-full items-center gap-1 rounded-md bg-muted px-2 py-1 text-xs text-secondary hover:bg-accent hover:text-ink"
+                            onClick={() => editLinks(removeCareerPage(search.careerPages, page))}
+                          >
+                            <span>{page.board}</span>
+                            <X size={13} className="shrink-0" />
+                          </button>
+                        ))}
                       </div>
-                    )
+                    </details>
                   )
                 })}
-              </dl>
+              </div>
             )}
           </details>
           <Button variant="outline" className="drawer-only w-full" onClick={collapse}>

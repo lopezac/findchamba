@@ -1,6 +1,6 @@
-import { careerCodes, type CareerCode, type CareerPage } from './model'
+import { careerCodes, careerLink, type CareerCode, type CareerPage } from './model'
 
-// Public career pages that Discover offers to add. Started on 2026-12-16 from the company list of
+// Default public career pages. Started on 2026-12-16 from the company list of
 // the job-radar project (MIT). Boards without current openings stay. Remove boards that disappear.
 const boards: Record<CareerCode, string[]> = {
   greenhouse: [
@@ -82,3 +82,4 @@ const boards: Record<CareerCode, string[]> = {
 export const suggestedPages: CareerPage[] = careerCodes.flatMap((code) =>
   boards[code].map((board) => ({ code, board })),
 )
+export const suggestedLinks = suggestedPages.map(careerLink).join('\n')

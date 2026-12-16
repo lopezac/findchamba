@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { act } from '../lib/actions'
-import { migrations, openDatabase } from '../lib/db'
+import { openDatabase } from '../lib/db'
 import { eligibility } from '../lib/match'
 import {
   activeSources,
@@ -11,9 +11,10 @@ import {
   isBlocked,
   jobBoards,
   maxCareerPages,
+  removeCareerPage,
   searchSchema,
 } from '../lib/model'
-import { suggestedPages } from '../lib/companies'
+import { suggestedLinks, suggestedPages } from '../lib/companies'
 import { adapters, hour, plain } from '../lib/providers'
 import { execute } from '../lib/runner'
 import { workspace } from '../lib/workspace'
@@ -93,6 +94,11 @@ describe('career pages', () => {
       expect(isBlocked(name)).toBe(true)
     for (const name of ['Baires Software', 'Chelsea', 'Example Labs'])
       expect(isBlocked(name)).toBe(false)
+  })
+  it('removes every link for a single board and keeps other platforms and unfinished input', () => {
+    const other = 'https://jobs.ashbyhq.com/example'
+    const text = 'jobs.lever.co/EXAMPLE, jobs.lever.co/example/job-1\n' + other + '\nunfinished'
+    expect(removeCareerPage(text, { code: 'lever', board: 'example' })).toBe(other + '\nunfinished')
   })
   it('suggests valid career pages without blocked employers', () => {
     const keys = suggestedPages.map((p) => p.code + ':' + p.board.toLowerCase())
@@ -355,16 +361,19 @@ describe('searches across every source', () => {
     ])
   })
   it('selects new sources in saved filters when upgrading and keeps run history', () => {
-    const { db, file } = temporary(migrations.length - 1)
+    const { db, file } = temporary(3)
     act(db, { type: 'profile', profile })
     db.$client
-      .prepare('UPDATE profile SET preferences=json_set(preferences,?,json(?))')
+      .prepare(
+        "UPDATE profile SET preferences=json_set(json_remove(preferences,'$.careerPages'),?,json(?))",
+      )
       .run('$.sources', JSON.stringify(['jobicy']))
     db.$client.close()
     const upgraded = openDatabase(file)
     try {
       const codesById = upgraded.$client.prepare('SELECT code FROM provider ORDER BY id').pluck()
       expect(codesById.all()).toEqual(codes)
+      expect(workspace(upgraded).preferences.careerPages).toBe(suggestedLinks)
       expect([...workspace(upgraded).defaults.sources].sort()).toEqual(
         ['jobicy', 'remotive', 'remoteok', 'greenhouse', 'lever', 'ashby', 'workable'].sort(),
       )
@@ -372,4 +381,40 @@ describe('searches across every source', () => {
       upgraded.$client.close()
     }
   })
+  it.each([
+    { name: 'empty', pages: '', sources: [...codes], expected: suggestedLinks },
+    { name: 'custom', pages: links, sources: [...codes], expected: links },
+    { name: 'disabled', pages: '', sources: jobBoards, expected: suggestedLinks },
+  ])(
+    'upgrades version 4 ($name list) without changing source choices or retries',
+    ({ pages, sources, expected }) => {
+      const { db, file } = temporary(4)
+      act(db, { type: 'profile', profile })
+      const criteria = { ...search, days: 30, sources, careerPages: pages }
+      act(db, { type: 'adhoc', criteria })
+      db.$client.exec("UPDATE run_source SET status='failed'")
+      const original = workspace(db).runs[0].input
+      db.$client.close()
+      const upgraded = openDatabase(file)
+      try {
+        const state = workspace(upgraded)
+        expect({ ...state.defaults, ...state.preferences }).toEqual({
+          ...criteria,
+          careerPages: expected,
+        })
+        act(upgraded, { type: 'retry', id: 1 })
+        expect(workspace(upgraded).runs.map((r) => r.input)).toEqual([original, original])
+        act(upgraded, { type: 'adhoc', criteria: { ...criteria, careerPages: '' } })
+        act(upgraded, { type: 'profile', profile })
+      } finally {
+        upgraded.$client.close()
+      }
+      const reopened = openDatabase(file)
+      try {
+        expect(workspace(reopened).preferences.careerPages).toBe('')
+      } finally {
+        reopened.$client.close()
+      }
+    },
+  )
 })

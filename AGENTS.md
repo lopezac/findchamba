@@ -29,7 +29,7 @@ Only make requested changes to the user's local database. Keep every tracking ac
 
 ### Local database and backup
 
-The default database is `~/.local/share/findchamba/findchamba.sqlite`. Check for an absolute `FINDCHAMBA_DB` override in the server environment. Open the existing file without creating a new one. Verify `PRAGMA database_list` and `PRAGMA user_version` before writing. This release uses **version 4** from [discovery](migrations/001-discovery.sql), [tracking](migrations/002-tracking.sql), [applied-only tracking](migrations/003-applied-only.sql) and [more sources](migrations/004-sources.sql). Stop if the path or version differs from the intended installation.
+The default database is `~/.local/share/findchamba/findchamba.sqlite`. Check for an absolute `FINDCHAMBA_DB` override in the server environment. Open the existing file without creating a new one. Verify `PRAGMA database_list` and `PRAGMA user_version` before writing. This release uses **version 5** from [discovery](migrations/001-discovery.sql), [tracking](migrations/002-tracking.sql), [applied-only tracking](migrations/003-applied-only.sql), [more sources](migrations/004-sources.sql) and [default career pages](migrations/005-career-defaults.sql). Stop if the path or version differs from the intended installation.
 
 For a consistent backup including committed WAL data, run this from the repository root after `npm ci`. It uses the installed SQLite driver and a new private destination under your home directory. Verify the source path first. Keep backups outside Git and remove outdated copies according to the [provider retention rules](lib/providers/README.md).
 
@@ -42,7 +42,7 @@ import { mkdtempSync } from 'node:fs'
 
 const path = process.env.FINDCHAMBA_DB || join(homedir(), '.local/share/findchamba/findchamba.sqlite')
 const db = new Database(path, { readonly: true, fileMustExist: true })
-if (db.pragma('user_version', { simple: true }) !== 4) throw Error('Unexpected schema')
+if (db.pragma('user_version', { simple: true }) !== 5) throw Error('Unexpected schema')
 const dest = join(mkdtempSync(join(homedir(), 'findchamba-backup-')), 'findchamba.sqlite')
 await db.backup(dest)
 db.close()

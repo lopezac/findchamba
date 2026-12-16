@@ -65,6 +65,11 @@ async function configure(page: Page, roles: string) {
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await fill('Target roles', roles)
 }
+// Keep journeys focused on the shared job boards unless they exercise career pages.
+async function configureJobBoards(page: Page, roles: string) {
+  await configure(page, roles)
+  await page.getByLabel('Career pages').uncheck()
+}
 test('navigation, headings and footer stay consistent across sections', async ({ page }) => {
   await page.goto('/')
   const sections = ['Discover', 'Applications', 'History']
@@ -177,7 +182,7 @@ test('Discover fits the results and application controls on a scaled desktop', a
   const viewport = { width: 1536, height: 729 }
   await page.setViewportSize(viewport)
   await page.goto('/')
-  await configure(page, 'Software Engineer')
+  await configureJobBoards(page, 'Software Engineer')
   const { click } = controls(page)
   await click('Search jobs')
   await expect(completed(page)).toBeVisible()
@@ -240,8 +245,14 @@ test('profile, combined discovery, restart and review', async ({ page }) => {
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await fill('Target roles', 'Backend, Engineer')
   expect(existsSync(file + '.requests')).toBe(false)
+  await expect(page.getByLabel('Career pages')).toBeChecked()
   await click('Search jobs')
-  await expect(completed(page)).toBeVisible({ timeout: 15000 })
+  // The default boards respect the per-platform request interval even with synthetic feeds.
+  await expect(completed(page)).toBeVisible({ timeout: 35000 })
+  const cache = new Database(file, { readonly: true })
+  const count = cache.prepare('SELECT count(*) FROM page_cache WHERE provider_id >= 6')
+  expect(count.pluck().get()).toBe(67)
+  cache.close()
   const card = page.getByRole('article')
   await expect(card).toHaveCount(1)
   await expect(card.getByRole('link')).toHaveCount(4)
@@ -294,7 +305,7 @@ test('profile, combined discovery, restart and review', async ({ page }) => {
 test('Discover puts new jobs first and filters the current results on mobile', async ({ page }) => {
   const { click } = controls(page)
   await page.goto('/')
-  await configure(page, 'Software Engineer, Engineer')
+  await configureJobBoards(page, 'Software Engineer, Engineer')
   await page.getByLabel('Himalayas').uncheck()
   await click('Search jobs')
   await expect(page.getByRole('heading', { name: '1 job found · 1 new' })).toBeVisible()
@@ -388,7 +399,7 @@ test('application from Discover, corrections, follow-up and a second attempt ent
 }) => {
   const { click, fill } = controls(page)
   await page.goto('/')
-  await configure(page, 'Backend')
+  await configureJobBoards(page, 'Backend')
   await click('Search jobs')
   await click('Backend Engineer')
   await fill('Event date', '2026-01-01')
@@ -424,7 +435,7 @@ test('ad hoc search, web submission, agent rejection, then web correction after 
 }) => {
   const { click, fill } = controls(page)
   await page.goto('/')
-  await configure(page, 'backend')
+  await configureJobBoards(page, 'backend')
   await click('Search jobs')
   await expect(completed(page)).toBeVisible({ timeout: 15000 })
   await click('Backend Engineer')
@@ -454,11 +465,9 @@ test('ad hoc search, web submission, agent rejection, then web correction after 
 test('validates sources, isolates a failed board and retries only that board', async ({ page }) => {
   const { click } = controls(page)
   await page.goto('/')
-  await configure(page, 'Backend Engineer')
+  await configureJobBoards(page, 'Backend Engineer')
   for (const name of ['Himalayas', 'Jobicy', 'Get on Board', 'Remotive', 'Remote OK'])
     await page.getByLabel(name).uncheck()
-  // Career pages without links cannot be selected.
-  await expect(page.getByLabel('Career pages')).toBeDisabled()
   await click('Search jobs')
   await expect(page.getByText('Select at least one source')).toBeVisible()
   for (const name of ['Jobicy', 'Get on Board']) await page.getByLabel(name).check()
@@ -479,7 +488,7 @@ test('validates sources, isolates a failed board and retries only that board', a
 test('cancelling stops pagination without losing a committed page', async ({ page }) => {
   const { click } = controls(page)
   await page.goto('/')
-  await configure(page, 'Backend')
+  await configureJobBoards(page, 'Backend')
   for (const name of ['Get on Board', 'Jobicy', 'Remotive', 'Remote OK'])
     await page.getByLabel(name).uncheck()
   await click('Search jobs')
@@ -491,14 +500,68 @@ test('cancelling stops pagination without losing a committed page', async ({ pag
   await click('History')
   await expect(page.locator('tbody tr')).toContainText('cancelled')
 })
+test('career page defaults can be edited, disabled and restored across searches', async ({
+  page,
+}) => {
+  const { click, fill } = controls(page)
+  await page.goto('/')
+  await configure(page, 'Engineer')
+  const careers = page.getByLabel('Career pages')
+  const summary = page.locator('summary', { hasText: 'Career page links' })
+  const links = page.getByLabel('Career page links')
+  const restore = page.getByRole('button', { name: 'Restore suggested companies' })
+  await expect(careers).toBeChecked()
+  await expect(summary).toContainText('67 added')
+  await summary.click()
+  await expect(restore).toHaveCount(0)
+  const original = (await links.inputValue()).split('\n')
+  const custom = 'https://jobs.lever.co/example'
+  const edited = [...original.slice(1), custom].join('\n')
+  await fill('Career page links', [...original, custom].join('\n'))
+  await page.locator('summary', { hasText: 'Greenhouse' }).click()
+  await click('Remove airtable from Greenhouse')
+  await expect(links).toHaveValue(edited)
+  await expect(restore).toBeEnabled()
+  await careers.uncheck()
+  await click('Search jobs')
+  await expect(completed(page)).toBeVisible()
+  await page.reload()
+  await expect(careers).not.toBeChecked()
+  await summary.click()
+  await expect(links).toHaveValue(edited)
+  await restore.click()
+  await expect(careers).not.toBeChecked()
+  await expect(links).toHaveValue(edited + '\n' + original[0])
+  await expect(summary).toContainText('68 added')
+  await expect(restore).toHaveCount(0)
+  await fill(
+    'Career page links',
+    Array.from({ length: 34 }, (_, i) => 'jobs.lever.co/custom' + i).join('\n'),
+  )
+  await expect(restore).toBeDisabled()
+  await expect(page.getByText(/Remove some links first/)).toBeVisible()
+  await fill('Career page links', '')
+  await click('Search jobs')
+  await expect(page.getByText('#2 Quick search')).toBeVisible()
+  await page.reload()
+  await expect(careers).toBeDisabled()
+  await summary.click()
+  await expect(links).toHaveValue('')
+  await restore.click()
+  await expect(links).toHaveValue(original.join('\n'))
+  await expect(careers).toBeChecked()
+  await expect(restore).toHaveCount(0)
+})
 test('career pages search each company board and name a missing one', async ({ page }) => {
   const { click, fill } = controls(page)
   await page.goto('/')
   await configure(page, 'Integration')
   const filters = page.getByRole('region', { name: 'Filters' })
   const careers = filters.getByLabel('Career pages')
-  await expect(careers).toBeDisabled()
+  await expect(careers).toBeChecked()
   await filters.locator('summary', { hasText: 'Career page links' }).click()
+  await fill('Career page links', '')
+  await expect(careers).toBeDisabled()
   await fill('Career page links', 'https://example.org/careers')
   await expect(filters).toContainText('Not recognized: https://example.org/careers')
   await click('Search jobs')
@@ -669,7 +732,7 @@ test('one Fullstack role discovers all three spellings without duplicate results
 }) => {
   const { click } = controls(page)
   await page.goto('/')
-  await configure(page, 'Fullstack')
+  await configureJobBoards(page, 'Fullstack')
   await page.getByLabel('Himalayas').uncheck()
   await page.getByLabel('Jobicy').uncheck()
   await click('Search jobs')
@@ -685,7 +748,7 @@ test('the sixth target role matches a joined spelling and survives reload', asyn
   const { click } = controls(page)
   const roles = 'Platform, Mobile, Security, Cloud, Data, Back end'
   await page.goto('/')
-  await configure(page, roles)
+  await configureJobBoards(page, roles)
   await page.getByLabel('Himalayas').uncheck()
   await page.getByLabel('Get on Board').uncheck()
   await click('Search jobs')
@@ -768,6 +831,7 @@ test('search filters stay in Discover, persist with each search and reset keeps 
   await fill('Exclude keywords', 'blockchain')
   await filters.getByLabel('Himalayas').uncheck()
   await filters.getByLabel('Get on Board').uncheck()
+  await filters.getByLabel('Career pages').uncheck()
   await click('Done')
   await expect(page.getByRole('button', { name: 'Filters', exact: true })).toContainText('5')
   await click('Search jobs')

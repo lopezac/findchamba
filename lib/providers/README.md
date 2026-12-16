@@ -18,9 +18,9 @@ Himalayas and Get on Board receive up to three queries per target role. Each que
 
 ## Career pages
 
-Each search reads every career page link entered in Discover once, up to 100 boards. The board name is the first path segment of the link, such as `example` in `https://jobs.lever.co/example`. None of these platforms states an attribution, rate or retention limit for its public listings. FindChamba waits at least one second between requests to each platform, reuses pages for one hour, links to the unchanged posting and keeps the local copy for seven days. EU-hosted Lever and Greenhouse boards are not supported.
+When Career pages is enabled, each search reads every distinct board in Discover once, up to 100 boards. The board name is the first path segment of the link, such as `example` in `https://jobs.lever.co/example`. None of these platforms states an attribution, rate or retention limit for its public listings. FindChamba waits at least one second between requests to each platform, reuses pages for one hour, links to the unchanged posting and keeps the local copy for seven days. EU-hosted Lever and Greenhouse boards are not supported.
 
-Discover offers the 67 [suggested boards](../companies.ts) as links that you add yourself. On 2026-12-16, all 67 together returned about 70 MB and took about half a minute per search. Repeat searches within an hour reuse the pages. Before adding a board, check that its endpoint below responds, and remove boards that return 404. Never add blocked employers. Career page links naming one are refused, and listings from them are dropped from every source before they are recorded.
+Discover includes 67 [suggested boards](../companies.ts) by default. A company may have boards on multiple platforms. On 2026-12-16, all 67 together returned about 70 MB and took about half a minute per search. Repeat searches within an hour reuse the pages. Before adding a board, check that its endpoint below responds, and remove boards that return 404. Never add blocked employers. Career page links naming one are refused, and listings from them are dropped from every source before they are recorded.
 
 | Platform | Request | Notes |
 | --- | --- | --- |
@@ -35,7 +35,7 @@ A missing board returns `Career page not found` and names the board. The remaini
 
 The [runner](../runner.ts) serializes each provider independently. It fetches at most three pages per query with a 10-second timeout per request. It adds jitter and makes no automatic retries. HTTP 429 pauses that provider across restarts until the server's Retry-After deadline plus jitter, or about one minute without a usable deadline. Other providers can finish. A job board stops at its first failed query. A career page platform continues with its other boards. The same page is reused for the provider's reuse window, one hour unless stated above, capped by the earliest expiry in the response. Reuse never extends freshness.
 
-Job boards receive only role keywords and pagination or field-selection parameters. Career page platforms receive only the board names you entered. Provider responses are untrusted. Validate them with Zod before caching and never render remote HTML. Do not add live network calls to the test suite.
+Job boards receive only role keywords and pagination or field-selection parameters. Career page platforms receive only the board names in the search. Provider responses are untrusted. Validate them with Zod before caching and never render remote HTML. Do not add live network calls to the test suite.
 
 The [local store](../db.ts) purges expired cached pages, original links, facts and match explanations at startup, before reads and periodically while running. It preserves hashed identity keys, source references, discovery flags and personal records. There is no background polling of boards. Early withdrawals may be unknown until the next refresh or expiry. A provider outage alone does not imply a withdrawal or a rejection. When the server is stopped, cleanup resumes on the next database open.
 
