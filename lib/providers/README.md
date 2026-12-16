@@ -20,6 +20,8 @@ Himalayas and Get on Board receive up to three queries per target role. Each que
 
 Each search reads every career page link entered in Discover once, up to 100 boards. The board name is the first path segment of the link, such as `example` in `https://jobs.lever.co/example`. None of these platforms states an attribution, rate or retention limit for its public listings. FindChamba waits at least one second between requests to each platform, reuses pages for one hour, links to the unchanged posting and keeps the local copy for seven days. EU-hosted Lever and Greenhouse boards are not supported.
 
+Discover offers the 67 [suggested boards](../companies.ts) as links that you add yourself. On 2026-12-16, all 67 together returned about 70 MB and took about half a minute per search. Repeat searches within an hour reuse the pages. Before adding a board, check that its endpoint below responds, and remove boards that return 404. Never add blocked employers. Career page links naming one are refused, and listings from them are dropped from every source before they are recorded.
+
 | Platform | Request | Notes |
 | --- | --- | --- |
 | [Greenhouse Job Board API](https://docs.greenhouse.io/job-board.html) | `boards-api.greenhouse.io/v1/boards/{board}/jobs?content=true` returns every published job. | The API notes that requests may be rate limited. Descriptions arrive as escaped HTML. Locations are free text, such as `Remote - LATAM`. |

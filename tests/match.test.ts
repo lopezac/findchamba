@@ -246,6 +246,8 @@ describe('filters and explanations', () => {
     { description: '3 years of experience in Go' },
     { description: 'Go casino' },
     { employer: 'Casino Royale' },
+    { employer: 'BairesDev' },
+    { employer: 'Chelsea Labs Inc.' },
   ])('applies %o independently', (change) => {
     expect(match({ ...listing, ...change }, snapshot, now)).toBeNull()
   })

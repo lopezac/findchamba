@@ -4,13 +4,16 @@ import { migrations, openDatabase } from '../lib/db'
 import { eligibility } from '../lib/match'
 import {
   activeSources,
+  careerLink,
   careerPage,
   careerPages,
   codes,
+  isBlocked,
   jobBoards,
   maxCareerPages,
   searchSchema,
 } from '../lib/model'
+import { suggestedPages } from '../lib/companies'
 import { adapters, hour, plain } from '../lib/providers'
 import { execute } from '../lib/runner'
 import { workspace } from '../lib/workspace'
@@ -67,12 +70,38 @@ describe('career pages', () => {
     expect(careerPages(text)).toEqual({
       pages: [{ code: 'lever', board: 'acme' }],
       invalid: ['https://example.org/jobs'],
+      blocked: [],
     })
     const parse = (careerPages: string) => searchSchema.safeParse({ ...search, careerPages })
     expect(parse(links).success).toBe(true)
     expect(parse('https://example.org/jobs').error?.issues[0].message).toMatch(/career page/)
     const many = Array.from({ length: maxCareerPages + 1 }, (_, i) => 'jobs.lever.co/c' + i)
     expect(parse(many.join('\n')).success).toBe(false)
+  })
+  it('refuses boards of blocked employers', () => {
+    const text = 'apply.workable.com/bairesdev\njobs.lever.co/Chelsea-Labs/1\njobs.lever.co/acme'
+    expect(careerPages(text)).toEqual({
+      pages: [{ code: 'lever', board: 'acme' }],
+      invalid: [],
+      blocked: ['apply.workable.com/bairesdev', 'jobs.lever.co/Chelsea-Labs/1'],
+    })
+    expect(searchSchema.safeParse({ ...search, careerPages: text }).error?.issues[0].message).toBe(
+      'Blocked employer: apply.workable.com/bairesdev',
+    )
+    expect(adapters.workable.queries({ roles: 'x', careerPages: text })).toEqual([])
+    for (const name of ['BairesDev LLC', 'Baires Dev', 'chelsea-labs', 'Chelsea Labs, Inc.'])
+      expect(isBlocked(name)).toBe(true)
+    for (const name of ['Baires Software', 'Chelsea', 'Example Labs'])
+      expect(isBlocked(name)).toBe(false)
+  })
+  it('suggests valid career pages without blocked employers', () => {
+    const keys = suggestedPages.map((p) => p.code + ':' + p.board.toLowerCase())
+    expect(new Set(keys).size).toBe(keys.length)
+    expect(suggestedPages.length).toBeLessThanOrEqual(maxCareerPages)
+    for (const page of suggestedPages) expect(careerPage(careerLink(page))).toEqual(page)
+    const text = suggestedPages.map(careerLink).join('\n')
+    expect(careerPages(text).pages).toEqual(suggestedPages)
+    expect(searchSchema.safeParse({ ...search, careerPages: text }).success).toBe(true)
   })
   it('runs a career platform only when it has a page', () => {
     expect(activeSources({ sources: [...codes] })).toEqual(jobBoards)

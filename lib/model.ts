@@ -39,6 +39,24 @@ const careerHosts: Record<CareerCode, RegExp> = {
   ashby: /^jobs\.ashbyhq\.com$/,
   workable: /^apply\.workable\.com$/,
 }
+const careerBases: Record<CareerCode, string> = {
+  greenhouse: 'https://boards.greenhouse.io/',
+  lever: 'https://jobs.lever.co/',
+  ashby: 'https://jobs.ashbyhq.com/',
+  workable: 'https://apply.workable.com/',
+}
+/** The careers page link of a board. */
+export const careerLink = ({ code, board }: CareerPage) => careerBases[code] + board
+// Employers excluded by the developer. FindChamba never suggests, searches or records them.
+export const blockedEmployers = ['BairesDev', 'Chelsea Labs']
+const compact = (name: string) =>
+  name
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[^a-z\d]/g, '')
+/** An employer or board name containing a blocked name, ignoring case, spaces and punctuation. */
+export const isBlocked = (name: string) =>
+  blockedEmployers.some((blocked) => compact(name).includes(compact(blocked)))
 /** Reads a careers page or job link, such as https://jobs.lever.co/example. */
 export function careerPage(link: string): CareerPage | null {
   let url: URL
@@ -57,13 +75,15 @@ export function careerPage(link: string): CareerPage | null {
 export function careerPages(text: string) {
   const pages = new Map<string, CareerPage>()
   const invalid: string[] = []
+  const blocked: string[] = []
   for (const link of text.split(/[\s,]+/).filter(Boolean)) {
     const page = careerPage(link)
     const key = page ? page.code + ':' + page.board.toLowerCase() : ''
     if (!page) invalid.push(link)
+    else if (isBlocked(page.board)) blocked.push(link)
     else if (!pages.has(key)) pages.set(key, page)
   }
-  return { pages: [...pages.values()], invalid }
+  return { pages: [...pages.values()], invalid, blocked }
 }
 /** Selected sources with something to search. A career platform needs at least one page. */
 export function activeSources(search: { sources: readonly Code[]; careerPages?: string }) {
@@ -143,8 +163,10 @@ export const preferencesSchema = z.object({
     .trim()
     .max(20000)
     .superRefine((text, ctx) => {
-      const { pages, invalid } = careerPages(text)
-      if (invalid.length)
+      const { pages, invalid, blocked } = careerPages(text)
+      if (blocked.length)
+        ctx.addIssue({ code: 'custom', message: 'Blocked employer: ' + blocked[0].slice(0, 80) })
+      else if (invalid.length)
         ctx.addIssue({
           code: 'custom',
           message:

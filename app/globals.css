@@ -309,6 +309,20 @@ main {
   min-height: 24px;
   font-size: 13px;
 }
+.career-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.career-list dt {
+  font-weight: 600;
+}
+.career-list dd {
+  color: var(--color-secondary);
+  overflow-wrap: anywhere;
+}
 .results-tools {
   display: flex;
   align-items: center;

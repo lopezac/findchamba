@@ -3,6 +3,7 @@ import { Building2, ChevronDown, Search as SearchIcon, SlidersHorizontal, X } fr
 import {
   arrangements,
   careerCodes,
+  careerLink,
   careerPages,
   codes,
   isCareer,
@@ -18,6 +19,7 @@ import {
   validRange,
   type Search,
 } from '@/lib/model'
+import { suggestedPages } from '@/lib/companies'
 import { Brand, type Send } from './common'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
@@ -83,6 +85,8 @@ export function SearchForm({ initial, years, ready, openSettings, send, busy }: 
   ].filter(Boolean).length
   const changed = fingerprint(search) !== fingerprint(initial)
   const links = careerPages(search.careerPages)
+  const added = new Set(links.pages.map((p) => p.code + ':' + p.board.toLowerCase()))
+  const missing = suggestedPages.filter((p) => !added.has(p.code + ':' + p.board.toLowerCase()))
   const automatic = experienceLimit(years, null)
   const [error, setError] = useState('')
   async function submit(e: FormEvent<HTMLFormElement>) {
@@ -322,11 +326,47 @@ export function SearchForm({ initial, years, ready, openSettings, send, busy }: 
                 }}
               />
               <small>
-                {links.invalid.length
-                  ? 'Not recognized: ' + links.invalid[0].slice(0, 80)
-                  : 'One Greenhouse, Lever, Ashby or Workable link per line.'}
+                {links.blocked.length
+                  ? 'Blocked employer: ' + links.blocked[0].slice(0, 80)
+                  : links.invalid.length
+                    ? 'Not recognized: ' + links.invalid[0].slice(0, 80)
+                    : 'One Greenhouse, Lever, Ashby or Workable link per line.'}
               </small>
             </label>
+            {missing.length > 0 && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-2 w-full"
+                onClick={() =>
+                  change({
+                    careerPages: [search.careerPages.trimEnd(), ...missing.map(careerLink)]
+                      .filter(Boolean)
+                      .join('\n'),
+                    sources: choose(search.sources, careerCodes, true),
+                  })
+                }
+              >
+                Add {missing.length} suggested {missing.length > 1 ? 'companies' : 'company'}
+              </Button>
+            )}
+            {links.pages.length > 0 && (
+              <dl className="career-list" aria-label="Added companies">
+                {careerCodes.map((code) => {
+                  const boards = links.pages.filter((p) => p.code === code)
+                  return (
+                    boards.length > 0 && (
+                      <div key={code}>
+                        <dt>
+                          {providers[code]} · {boards.length}
+                        </dt>
+                        <dd>{boards.map((p) => p.board).join(', ')}</dd>
+                      </div>
+                    )
+                  )
+                })}
+              </dl>
+            )}
           </details>
           <Button variant="outline" className="drawer-only w-full" onClick={collapse}>
             Done

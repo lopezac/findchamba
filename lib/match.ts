@@ -3,6 +3,7 @@ import {
   type Snapshot,
   type Evidence,
   type Preferences,
+  isBlocked,
   roleSpelling,
   runFilters,
   split,
@@ -159,6 +160,8 @@ function contains(text: string, word: string) {
 }
 
 export function match(p: Posting, input: Snapshot, at: number): Evidence | null {
+  // Unmatched postings are never recorded, so blocked employers never enter the database.
+  if (isBlocked(p.employer)) return null
   const { profile, criteria: c } = input
   const filters = runFilters(input)
   const title = roleSpelling(normalized(p.title), '')
