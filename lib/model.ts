@@ -11,6 +11,7 @@ export const codes = [
   'lever',
   'ashby',
   'workable',
+  'hiringroom',
 ] as const
 export type Code = (typeof codes)[number]
 export const providers: Record<Code, string> = {
@@ -23,16 +24,16 @@ export const providers: Record<Code, string> = {
   lever: 'Lever',
   ashby: 'Ashby',
   workable: 'Workable',
+  hiringroom: 'HiringRoom',
 }
 export const providerId = (code: Code) => codes.indexOf(code) + 1
 // Career page platforms list the openings of one employer per board.
-export const careerCodes = ['greenhouse', 'lever', 'ashby', 'workable'] as const
+export const careerCodes = ['greenhouse', 'lever', 'ashby', 'workable', 'hiringroom'] as const
 export type CareerCode = (typeof careerCodes)[number]
 export const isCareer = (code: Code): code is CareerCode =>
   (careerCodes as readonly Code[]).includes(code)
 export const jobBoards = codes.filter((code) => !isCareer(code))
 export const maxCareerPages = 100
-export const maxCareerText = 20000
 export type CareerPage = { code: CareerCode; board: string }
 export const careerKey = ({ code, board }: CareerPage) => code + ':' + board.toLowerCase()
 const careerHosts: Record<CareerCode, RegExp> = {
@@ -40,15 +41,17 @@ const careerHosts: Record<CareerCode, RegExp> = {
   lever: /^jobs\.lever\.co$/,
   ashby: /^jobs\.ashbyhq\.com$/,
   workable: /^apply\.workable\.com$/,
+  hiringroom: /^(?!(?:www|api)\.)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.hiringroom\.com$/,
 }
-const careerBases: Record<CareerCode, string> = {
+const careerBases: Record<Exclude<CareerCode, 'hiringroom'>, string> = {
   greenhouse: 'https://boards.greenhouse.io/',
   lever: 'https://jobs.lever.co/',
   ashby: 'https://jobs.ashbyhq.com/',
   workable: 'https://apply.workable.com/',
 }
 /** The careers page link of a board. */
-export const careerLink = ({ code, board }: CareerPage) => careerBases[code] + board
+export const careerLink = ({ code, board }: CareerPage) =>
+  code === 'hiringroom' ? `https://${board}.hiringroom.com/jobs` : careerBases[code] + board
 // Employers excluded by the developer. FindChamba never suggests, searches or records them.
 export const blockedEmployers = ['BairesDev', 'Chelsea Labs']
 const compact = (name: string) =>
@@ -68,22 +71,18 @@ export function careerPage(link: string): CareerPage | null {
     return null
   }
   const code = careerCodes.find((c) => careerHosts[c].test(url.hostname))
+  if (code === 'hiringroom') {
+    if (url.username || url.password || url.port) return null
+    if (!/^\/(?:portal(?:\/jobs)?|jobs(?:\/get_vacancy\/[a-f\d]{24})?)\/?$/i.test(url.pathname))
+      return null
+    return { code, board: url.hostname.split('.')[0] }
+  }
   const path = url.pathname.split('/')[1]
   // Embedded Greenhouse boards name the board in a parameter.
   const board = path === 'embed' ? url.searchParams.get('for') : path
   return code && board && /^[a-z\d][\w.-]{0,99}$/i.test(board) ? { code, board } : null
 }
 const boardLinks = (text: string) => text.split(/[\s,]+/).filter(Boolean)
-/** Remove every link to this board, including job URLs. Keep unrelated input intact. */
-export function removeCareerPage(text: string, target: CareerPage) {
-  const key = careerKey(target)
-  return boardLinks(text)
-    .filter((link) => {
-      const page = careerPage(link)
-      return !page || careerKey(page) !== key
-    })
-    .join('\n')
-}
 /** Career pages are separated by lines, spaces or commas. Repeated boards count once. */
 export function careerPages(text: string) {
   const pages = new Map<string, CareerPage>()
@@ -170,24 +169,6 @@ export const preferencesSchema = z.object({
     .refine((v) => new Set(v).size === v.length),
   minYears: bound,
   maxYears: bound,
-  careerPages: z
-    .string()
-    .trim()
-    .max(maxCareerText)
-    .superRefine((text, ctx) => {
-      const { pages, invalid, blocked } = careerPages(text)
-      if (blocked.length)
-        ctx.addIssue({ code: 'custom', message: 'Blocked employer: ' + blocked[0].slice(0, 80) })
-      else if (invalid.length)
-        ctx.addIssue({
-          code: 'custom',
-          message:
-            'Not a Greenhouse, Lever, Ashby or Workable career page: ' + invalid[0].slice(0, 80),
-        })
-      else if (pages.length > maxCareerPages)
-        ctx.addIssue({ code: 'custom', message: `Enter up to ${maxCareerPages} career pages` })
-    })
-    .default(''),
 })
 export type Preferences = z.infer<typeof preferencesSchema>
 export type Profile = z.infer<typeof profileSchema>
@@ -216,10 +197,6 @@ export type Criteria = z.infer<typeof criteriaSchema>
 // Discover sends target roles and every filter together and keeps them for the next search.
 export const searchSchema = z
   .object({ ...criteriaSchema.shape, ...preferencesSchema.shape })
-  .refine((search) => activeSources(search).length > 0, {
-    message: sourceMessage,
-    path: ['sources'],
-  })
   .refine((search) => validRange(null, search), { message: rangeMessage, path: ['maxYears'] })
 export type Search = z.infer<typeof searchSchema>
 export const emptyPreferences: Preferences = {
@@ -229,7 +206,6 @@ export const emptyPreferences: Preferences = {
   levels: [],
   minYears: null,
   maxYears: null,
-  careerPages: '',
 }
 export const defaults: Criteria = {
   days: null,
@@ -245,18 +221,17 @@ type LegacyPreferences = SingleArrangement & {
   eligible: boolean
   experience: boolean
 }
-// Older snapshots may also require one of several desired technologies.
-export type StoredPreferences = Criteria & { technologies?: string } & (
+// Run snapshots retain the career boards used at search time and any legacy technology filter.
+export type StoredPreferences = Criteria & { technologies?: string; careerPages?: string } & (
     Preferences | (Omit<Preferences, 'arrangements'> & SingleArrangement) | LegacyPreferences
   )
 function selectedArrangements(input: StoredPreferences): Preferences['arrangements'] {
   if ('arrangements' in input) return input.arrangements
   return input.arrangement === 'Any' ? [] : [input.arrangement]
 }
-// Target roles stay blank until the first search. Older preferences have no career pages.
+// Target roles stay blank until the first search.
 const storedPreferences = preferencesSchema.extend({
   roles: z.string(),
-  careerPages: z.string().default(''),
 })
 export function readPreferences(input: StoredPreferences): Preferences {
   const arrangements = selectedArrangements(input)

@@ -176,24 +176,20 @@ globalThis.fetch = async (input, init) => {
     case 'remoteok.com':
       return Response.json([{ legal: 'Synthetic API notice' }])
     case 'api.lever.co':
-      if (!url.pathname.endsWith('/example')) return Response.json([])
-      return Response.json([
-        {
-          id: 'integration-1',
-          text: 'Integration Engineer',
-          hostedUrl: 'https://jobs.lever.co/example/integration-1',
-          categories: { location: 'LATAM', commitment: 'Full-time' },
-          workplaceType: 'remote',
-          descriptionPlain: '2 years of experience with Go',
-        },
-      ])
+      return Response.json([])
     case 'boards-api.greenhouse.io':
-      if (url.pathname.endsWith('/missing/jobs')) return new Response(null, { status: 404 })
-      return Response.json({ jobs: [] })
     case 'api.ashbyhq.com':
     case 'apply.workable.com':
       return Response.json({ jobs: [] })
     default:
+      if (url.hostname.endsWith('.hiringroom.com') && url.pathname === '/portal/jobs')
+        return new Response(`<script type="application/ld+json">{
+          "@type":"ItemList","numberOfItems":1,"itemListElement":[{"item":{
+            "@type":"JobPosting","title":"Integration Specialist",
+            "hiringOrganization":{"name":"Example"},
+            "url":"${url.origin}/jobs/get_vacancy/0123456789abcdef01234567"
+          }}]
+        }</script>`)
       throw new Error('Unexpected external request')
   }
 }

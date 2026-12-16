@@ -1,6 +1,6 @@
 # Provider access
 
-Last checked on 2026-12-16. These [adapters](index.ts) use public, unauthenticated JSON endpoints for personal job discovery in the local web app. Do not scrape pages, republish datasets or collect applications on behalf of a board. The browser shows original links and source credits. FindChamba labels its own match explanations separately.
+Last checked on 2026-12-16. FindChamba uses [adapters](index.ts) for personal job discovery in the local web app. Adapters may use APIs, feeds or page scraping, including extracting JSON-LD from HTML. Do not republish datasets or collect applications on behalf of a board. The browser shows original links and source credits. FindChamba labels its own match explanations separately.
 
 To add a provider, append its code to `codes` in [model.ts](../model.ts) and insert the provider row with the matching id in a new migration. Write its adapter with interval, reuse, retention and page limits in [boards.ts](boards.ts) for job boards or [careers.ts](careers.ts) for career page platforms. Add a synthetic sample to the tests and a row below. Show initials, not the provider's logo.
 
@@ -18,9 +18,9 @@ Himalayas and Get on Board receive up to three queries per target role. Each que
 
 ## Career pages
 
-When Career pages is enabled, each search reads every distinct board in Discover once, up to 100 boards. The board name is the first path segment of the link, such as `example` in `https://jobs.lever.co/example`. None of these platforms states an attribution, rate or retention limit for its public listings. FindChamba waits at least one second between requests to each platform, reuses pages for one hour, links to the unchanged posting and keeps the local copy for seven days. EU-hosted Lever and Greenhouse boards are not supported.
+When Career pages is enabled, each new search uses the current [employer list](../companies.ts), up to 100 boards. Each run saves its selected boards for retries. The board name is the first path segment of the link, such as `example` in `https://jobs.lever.co/example`, or the employer subdomain on HiringRoom. FindChamba waits at least one second between requests to each platform, reuses pages for one hour, links to the unchanged posting and keeps the local copy for up to seven days. EU-hosted Lever and Greenhouse boards are not supported.
 
-Discover includes 67 [suggested boards](../companies.ts) by default. A company may have boards on multiple platforms. On 2026-12-16, all 67 together returned about 70 MB and took about half a minute per search. Repeat searches within an hour reuse the pages. Before adding a board, check that its endpoint below responds, and remove boards that return 404. Never add blocked employers. Career page links naming one are refused, and listings from them are dropped from every source before they are recorded.
+Maintain the list in the repository. A company may have boards on multiple platforms. Before adding a board, verify that its endpoint below responds and that the adapter reads it. Remove boards that return 404. Skip blocked employers. A board with no current openings can stay on the list.
 
 | Platform | Request | Notes |
 | --- | --- | --- |
@@ -28,6 +28,9 @@ Discover includes 67 [suggested boards](../companies.ts) by default. A company m
 | [Lever Postings API](https://github.com/lever/postings-api) | `api.lever.co/v0/postings/{board}?mode=json` in pages of 100 with `skip`, at most three pages. | Postings carry `workplaceType` and salary ranges but no employer name, which comes from the board name. |
 | [Ashby job posting API](https://developers.ashbyhq.com/docs/public-job-posting-api) | `api.ashbyhq.com/posting-api/job-board/{board}?includeCompensation=true` returns every published job. | Unlisted jobs are skipped. `workplaceType` separates remote from hybrid. The employer name comes from the board name. |
 | [Workable public endpoint](https://help.workable.com/hc/en-us/articles/115012771647) | `apply.workable.com/api/v1/widget/accounts/{board}?details=true`, where Workable's documented `www.workable.com/api/accounts/{board}` redirects. | Workable calls the endpoint public but documents no fields or limits. `telecommuting` marks remote jobs. Hybrid and on-site jobs stay unknown. |
+| [HiringRoom career portals](https://intercom.help/hiringroom/es/articles/5056778-potencia-la-marca-empleadora) · [terms](https://www.hiringroom.com/terminos_y_condiciones) | The [parser](hiringroom.ts) reads `https://{board}.hiringroom.com/portal/jobs` and up to two more pages with `?page=N`. A same-employer redirect to `/jobs` selects the older portal over HTTPS. Wait at least two seconds between requests. Limit each HTML response to 4 MiB. | New portals provide JSON-LD and visible vacancy cards. Older portals provide one page of cards without descriptions or exact dates. Use the original vacancy link, credit HiringRoom and expire details at `validThrough` or seven days, whichever comes first. |
+
+HiringRoom's [account API](https://api.hiringroom.com/) requires credentials. FindChamba reads only public employer pages from the repository for personal discovery. It skips CV forms and never runs page scripts. The published terms reviewed do not specify permission for third-party scraping or public portal attribution, request or retention limits. The limits above are local defaults. Only parsed listings and pagination information enter the page cache.
 
 A missing board returns `Career page not found` and names the board. The remaining boards still load, and **Retry failed** reuses their cached pages.
 
@@ -35,7 +38,7 @@ A missing board returns `Career page not found` and names the board. The remaini
 
 The [runner](../runner.ts) serializes each provider independently. It fetches at most three pages per query with a 10-second timeout per request. It adds jitter and makes no automatic retries. HTTP 429 pauses that provider across restarts until the server's Retry-After deadline plus jitter, or about one minute without a usable deadline. Other providers can finish. A job board stops at its first failed query. A career page platform continues with its other boards. The same page is reused for the provider's reuse window, one hour unless stated above, capped by the earliest expiry in the response. Reuse never extends freshness.
 
-Job boards receive only role keywords and pagination or field-selection parameters. Career page platforms receive only the board names in the search. Provider responses are untrusted. Validate them with Zod before caching and never render remote HTML. Do not add live network calls to the test suite.
+Job boards receive only role keywords and pagination or field-selection parameters. Career page platforms receive only board names and request parameters for pagination or field selection. Provider responses are untrusted. Validate them with Zod before caching and never render remote HTML. Do not add live network calls to the test suite.
 
 The [local store](../db.ts) purges expired cached pages, original links, facts and match explanations at startup, before reads and periodically while running. It preserves hashed identity keys, source references, discovery flags and personal records. There is no background polling of boards. Early withdrawals may be unknown until the next refresh or expiry. A provider outage alone does not imply a withdrawal or a rejection. When the server is stopped, cleanup resumes on the next database open.
 

@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import Database from 'better-sqlite3'
+import { companyPages } from '../lib/companies'
 
 let dir: string, file: string, server: ChildProcess
 async function start() {
@@ -227,12 +228,12 @@ test('Discover fits the results and application controls on a scaled desktop', a
   await expect(rows.last()).toBeInViewport({ ratio: 1 })
   expect(await page.evaluate(() => window.scrollY)).toBe(0)
 
-  // Opening the last filter group scrolls the filters without extending the page.
+  // Opening the seniority filter scrolls the filters without extending the page.
   const height = () => page.evaluate(() => document.documentElement.scrollHeight)
   const pageHeight = await height()
   const filters = page.getByRole('region', { name: 'Filters' })
-  await filters.locator('summary', { hasText: 'Career page links' }).click()
-  await expect(filters.getByLabel('Career page links')).toBeVisible()
+  await filters.locator('summary', { hasText: 'Seniority' }).click()
+  await expect(filters.getByLabel('Junior', { exact: true })).toBeVisible()
   expect(await height()).toBe(pageHeight)
 })
 test('profile, combined discovery, restart and review', async ({ page }) => {
@@ -251,7 +252,7 @@ test('profile, combined discovery, restart and review', async ({ page }) => {
   await expect(completed(page)).toBeVisible({ timeout: 35000 })
   const cache = new Database(file, { readonly: true })
   const count = cache.prepare('SELECT count(*) FROM page_cache WHERE provider_id >= 6')
-  expect(count.pluck().get()).toBe(67)
+  expect(count.pluck().get()).toBe(companyPages.length)
   cache.close()
   const card = page.getByRole('article')
   await expect(card).toHaveCount(1)
@@ -500,87 +501,35 @@ test('cancelling stops pagination without losing a committed page', async ({ pag
   await click('History')
   await expect(page.locator('tbody tr')).toContainText('cancelled')
 })
-test('career page defaults can be edited, disabled and restored across searches', async ({
+test('Career pages searches the managed HiringRoom boards and remembers when turned off', async ({
   page,
 }) => {
-  const { click, fill } = controls(page)
+  const { click } = controls(page)
   await page.goto('/')
-  await configure(page, 'Engineer')
+  await configure(page, 'Integration Specialist')
   const careers = page.getByLabel('Career pages')
-  const summary = page.locator('summary', { hasText: 'Career page links' })
-  const links = page.getByLabel('Career page links')
-  const restore = page.getByRole('button', { name: 'Restore suggested companies' })
   await expect(careers).toBeChecked()
-  await expect(summary).toContainText('67 added')
-  await summary.click()
-  await expect(restore).toHaveCount(0)
-  const original = (await links.inputValue()).split('\n')
-  const custom = 'https://jobs.lever.co/example'
-  const edited = [...original.slice(1), custom].join('\n')
-  await fill('Career page links', [...original, custom].join('\n'))
-  await page.locator('summary', { hasText: 'Greenhouse' }).click()
-  await click('Remove airtable from Greenhouse')
-  await expect(links).toHaveValue(edited)
-  await expect(restore).toBeEnabled()
+  await expect(page.getByText('Career page links')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Restore suggested companies' })).toHaveCount(0)
+  await click('Search jobs')
+  await expect(completed(page)).toBeVisible({ timeout: 35000 })
+  const hiringRoom = companyPages.filter((p) => p.code === 'hiringroom')
+  const results = page.getByRole('article').getByRole('link', { name: 'HiringRoom' })
+  await expect(results).toHaveCount(hiringRoom.length)
+  const urls = await results.evaluateAll((links) => links.map((link) => link.getAttribute('href')))
+  expect(urls.sort()).toEqual(
+    hiringRoom
+      .map(
+        ({ board }) => `https://${board}.hiringroom.com/jobs/get_vacancy/0123456789abcdef01234567`,
+      )
+      .sort(),
+  )
   await careers.uncheck()
   await click('Search jobs')
-  await expect(completed(page)).toBeVisible()
-  await page.reload()
-  await expect(careers).not.toBeChecked()
-  await summary.click()
-  await expect(links).toHaveValue(edited)
-  await restore.click()
-  await expect(careers).not.toBeChecked()
-  await expect(links).toHaveValue(edited + '\n' + original[0])
-  await expect(summary).toContainText('68 added')
-  await expect(restore).toHaveCount(0)
-  await fill(
-    'Career page links',
-    Array.from({ length: 34 }, (_, i) => 'jobs.lever.co/custom' + i).join('\n'),
-  )
-  await expect(restore).toBeDisabled()
-  await expect(page.getByText(/Remove some links first/)).toBeVisible()
-  await fill('Career page links', '')
-  await click('Search jobs')
   await expect(page.getByText('#2 Quick search')).toBeVisible()
+  await expect(results).toHaveCount(0)
   await page.reload()
-  await expect(careers).toBeDisabled()
-  await summary.click()
-  await expect(links).toHaveValue('')
-  await restore.click()
-  await expect(links).toHaveValue(original.join('\n'))
-  await expect(careers).toBeChecked()
-  await expect(restore).toHaveCount(0)
-})
-test('career pages search each company board and name a missing one', async ({ page }) => {
-  const { click, fill } = controls(page)
-  await page.goto('/')
-  await configure(page, 'Integration')
-  const filters = page.getByRole('region', { name: 'Filters' })
-  const careers = filters.getByLabel('Career pages')
-  await expect(careers).toBeChecked()
-  await filters.locator('summary', { hasText: 'Career page links' }).click()
-  await fill('Career page links', '')
-  await expect(careers).toBeDisabled()
-  await fill('Career page links', 'https://example.org/careers')
-  await expect(filters).toContainText('Not recognized: https://example.org/careers')
-  await click('Search jobs')
-  await expect(page.getByRole('search', { name: 'Job search' }).getByRole('alert')).toContainText(
-    'Not a Greenhouse, Lever, Ashby or Workable career page',
-  )
-  await fill('Career page links', 'https://jobs.lever.co/example\nboards.greenhouse.io/missing')
-  await expect(careers).toBeChecked()
-  await expect(filters).toContainText('2 added')
-  for (const name of ['Himalayas', 'Get on Board', 'Jobicy', 'Remotive', 'Remote OK'])
-    await filters.getByLabel(name).uncheck()
-  await click('Search jobs')
-  await expect(page.getByRole('article')).toHaveCount(1)
-  await expect(page.getByRole('region', { name: 'Job details' })).toContainText('Lever')
-  await click('History')
-  await expect(page.getByText('Greenhouse · Career page not found (missing)')).toBeVisible()
-  await expect(page.locator('.run tbody tr')).toHaveCount(2)
-  await page.reload()
-  await expect(page.getByLabel('Career page links')).toHaveValue(/jobs\.lever\.co\/example/)
+  await expect(careers).not.toBeChecked()
 })
 
 // Stands in for OpenAI's authorization page and returns to the app's callback. The code carries

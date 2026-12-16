@@ -1,7 +1,8 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach } from 'vitest'
+import { afterEach, vi } from 'vitest'
+import * as companies from '../lib/companies'
 import { migrations, openDatabase, type DB } from '../lib/db'
 import { act } from '../lib/actions'
 import { defaults, emptyPreferences, emptyProfile, type Code } from '../lib/model'
@@ -53,9 +54,27 @@ export const careerPages = [
   'https://jobs.lever.co/example',
   'https://jobs.ashbyhq.com/example',
   'https://apply.workable.com/example',
+  'https://example.hiringroom.com/jobs',
 ].join('\n')
+export const hiringRoomLink =
+  'https://example.hiringroom.com/jobs/get_vacancy/0123456789abcdef01234567'
+export function hiringRoomPage(items: unknown[], total = items.length) {
+  return `<script type="application/ld+json">${JSON.stringify({
+    '@type': 'ItemList',
+    numberOfItems: total,
+    itemListElement: items.map((item) => ({ item })),
+  })}</script>`
+}
+export const hiringRoomJob = {
+  '@type': 'JobPosting',
+  url: hiringRoomLink,
+  title: job.jobTitle,
+  hiringOrganization: { name: 'Example' },
+  jobLocation: { address: 'Buenos Aires, Argentina' },
+}
 // One page per provider with an eligible Backend Engineer vacancy.
 export const samples: Record<Code, unknown> = {
+  hiringroom: hiringRoomPage([hiringRoomJob]),
   himalayas: { jobs: [him] },
   getonboard: { data: [gob] },
   jobicy: { jobs: [job] },
@@ -125,6 +144,7 @@ export const samples: Record<Code, unknown> = {
   },
 }
 export const empty: Record<Code, unknown> = {
+  hiringroom: hiringRoomPage([]),
   himalayas: { jobs: [] },
   getonboard: { data: [] },
   jobicy: { jobs: [] },
@@ -142,7 +162,11 @@ export const start = (
   links = '',
 ) => {
   act(db, { type: 'profile', profile })
-  return act(db, { type: 'adhoc', criteria: { ...search, roles, sources, careerPages: links } })
-    .batch!
+  const catalog = links ? vi.spyOn(companies, 'companyLinks').mockReturnValue(links) : undefined
+  try {
+    return act(db, { type: 'adhoc', criteria: { ...search, roles, sources } }).batch!
+  } finally {
+    catalog?.mockRestore()
+  }
 }
 export const run = (db: DB, raw: unknown) => execute(db, start(db), async () => Response.json(raw))

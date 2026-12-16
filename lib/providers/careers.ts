@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { careerPages, link, type CareerCode, type Posting } from '../model'
+import { parseHiringRoom } from './hiringroom'
 import {
   arrangementIn,
   clean,
@@ -116,6 +117,36 @@ const workable = z.object({
 })
 
 export const careers: Record<CareerCode, Adapter> = {
+  hiringroom: {
+    ...common,
+    interval: 2000,
+    pages: 3,
+    html: true,
+    queries: boards('hiringroom'),
+    url(board, cursor) {
+      const path = cursor === 'legacy' ? '/jobs' : '/portal/jobs'
+      const url = new URL(`https://${board}.hiringroom.com${path}`)
+      if (Number(cursor) > 1) url.searchParams.set('page', cursor)
+      return url
+    },
+    redirectCursor(url, location) {
+      // Legacy boards redirect /portal/jobs to /jobs, sometimes over HTTP.
+      const target = URL.parse(location, url)
+      if (
+        url.pathname === '/portal/jobs' &&
+        !url.search &&
+        target?.host === url.host &&
+        /^https?:$/.test(target.protocol) &&
+        /^\/jobs\/?$/.test(target.pathname) &&
+        !target.username &&
+        !target.password &&
+        !target.search &&
+        !target.hash
+      )
+        return 'legacy'
+    },
+    parse: parseHiringRoom,
+  },
   greenhouse: {
     ...common,
     pages: 1,

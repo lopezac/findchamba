@@ -10,6 +10,10 @@ export type Adapter = {
   /** Requests for one search: role keywords, career boards or one shared feed (''). */
   queries: (terms: Terms) => string[]
   url: (query: string, cursor: string) => URL
+  /** HTML adapters receive bounded text instead of decoded JSON. */
+  html?: boolean
+  /** Recognize a portal redirect as another fixed cursor. Never fetch the Location directly. */
+  redirectCursor?: (url: URL, location: string) => string | undefined
   parse: (raw: unknown, cursor: string, query: string) => Page
   /** Shortest time between two requests to the provider. */
   interval: number

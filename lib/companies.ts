@@ -1,6 +1,6 @@
-import { careerCodes, careerLink, type CareerCode, type CareerPage } from './model'
+import { careerCodes, careerLink, type CareerCode, type CareerPage, type Code } from './model'
 
-// Default public career pages. Started on 2026-12-16 from the company list of
+// Public career pages for new searches. Started on 2026-12-16 from the company list of
 // the job-radar project (MIT). Boards without current openings stay. Remove boards that disappear.
 const boards: Record<CareerCode, string[]> = {
   greenhouse: [
@@ -78,8 +78,15 @@ const boards: Record<CareerCode, string[]> = {
     'platzi',
     'workana-premium',
   ],
+  hiringroom: ['accusys', 'elevva', 'grupost', 'itsmconsulting', 'mindithr'],
 }
-export const suggestedPages: CareerPage[] = careerCodes.flatMap((code) =>
+export const companyPages: CareerPage[] = careerCodes.flatMap((code) =>
   boards[code].map((board) => ({ code, board })),
 )
-export const suggestedLinks = suggestedPages.map(careerLink).join('\n')
+// Snapshot only the selected boards so a retry can reproduce this run after the list changes.
+export function companyLinks(sources: readonly Code[]) {
+  return companyPages
+    .filter(({ code }) => sources.includes(code))
+    .map(careerLink)
+    .join('\n')
+}

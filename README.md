@@ -27,13 +27,11 @@ In **Discover**, enter up to six comma-separated **Target roles** in the search 
 
 Use **Filters** in the sidebar to narrow the search. Select any combination of **Remote**, **Hybrid** and **On-site**, or leave all three unchecked to include every work arrangement. Open **Seniority** to choose titles, or leave them unchecked to accept any level. Set the experience a job may require, words to exclude, the posting age and the sources. **Exclude keywords** hides a job when its title, description, tags or employer mention any of them. All sources start selected, including those added in later versions. Keep at least one checked. On narrower windows, click **Filters** to open the same panel. Target roles stay above it.
 
-**Career pages** starts checked with 67 [suggested boards](lib/companies.ts) across Greenhouse, Lever, Ashby and Workable. The first search can take about 30 seconds and download around 70 MB from these boards. FindChamba reuses the pages for an hour. Uncheck **Career pages** for a faster search without losing your links.
+**Career pages** starts checked and searches the [employer list](lib/companies.ts) across Greenhouse, Lever, Ashby, Workable and HiringRoom. No links or employer accounts are required. New searches automatically include changes to the list. Earlier runs and retries keep their original boards. If a board fails, FindChamba names it and continues with the others.
 
-Open **Career page links** to add or remove employers. Paste one board or job link per line, such as `https://jobs.lever.co/example` or `https://boards.greenhouse.io/example`. To remove a board, delete its line or open its platform below the links and select the × next to its name. **Restore suggested companies** appears when a suggested board is missing and adds only the missing links. You can search up to 100 boards. If you clear the list, **Career pages** stays unavailable until you add or restore a link. If a board fails, FindChamba names it and continues with the others.
+The first search can take about 30 seconds. FindChamba reuses pages for up to an hour. Uncheck **Career pages** to skip these employers. HiringRoom searches cover up to three pages on newer portals and the first page on older ones.
 
-When upgrading from version 4, FindChamba fills an empty list once. It keeps existing custom lists and source selections. After the upgrade, **Search jobs** saves your edits, including an empty list.
-
-FindChamba never suggests, searches or records employers on the blocked list in [model.ts](lib/model.ts), currently BairesDev and Chelsea Labs. Their job listings are dropped from every source, and their career page links are refused.
+FindChamba skips employers on the blocked list in [model.ts](lib/model.ts), currently BairesDev and Chelsea Labs, across all sources.
 
 Click **Search jobs** to run the search. Filters apply only to new searches, so changing them leaves the current results as they are until you search again. FindChamba remembers the roles and filters of your last search for the next visit and keeps every run in **History**. Saved searches and desired technologies from earlier versions no longer apply. Your most recent exclude keywords stay in the filters.
 

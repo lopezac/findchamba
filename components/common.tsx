@@ -14,6 +14,7 @@ const initials: Record<Exclude<Code, 'himalayas' | 'getonboard'>, string> = {
   lever: 'L',
   ashby: 'A',
   workable: 'W',
+  hiringroom: 'HR',
 }
 export function Brand({ code }: { code: Code }) {
   if (code === 'himalayas')

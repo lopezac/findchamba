@@ -16,6 +16,25 @@ class RateLimit extends Error {
     super('Provider rate limit reached')
   }
 }
+
+async function readHtml(response: Response) {
+  if (!response.body) throw new InputError('Empty provider response')
+  const chunks: Uint8Array[] = []
+  let size = 0
+  const reader = response.body.getReader()
+  while (true) {
+    const { done, value: chunk } = await reader.read()
+    if (done) break
+    size += chunk.length
+    if (size > 4 * 1024 * 1024) {
+      await reader.cancel()
+      throw new InputError('Career page too large')
+    }
+    chunks.push(chunk)
+  }
+  return Buffer.concat(chunks).toString('utf8')
+}
+
 async function pageFor(
   { db, signal, request }: Context,
   code: Code,
@@ -47,8 +66,8 @@ async function pageFor(
   const timeout = AbortSignal.timeout(10000)
   const response = await request(url, {
     cache: 'no-store',
-    redirect: 'error',
-    headers: { Accept: 'application/json' },
+    redirect: adapter.redirectCursor ? 'manual' : 'error',
+    headers: { Accept: adapter.html ? 'text/html' : 'application/json' },
     signal: AbortSignal.any([signal, timeout]),
   })
   if (response.status === 429 || (!response.ok && response.headers.has('Retry-After'))) {
@@ -60,14 +79,29 @@ async function pageFor(
     throw new RateLimit(until)
   }
   if (response.status === 404 && isCareer(code)) throw new InputError('Career page not found')
-  if (!response.ok) throw new InputError('Provider returned HTTP ' + response.status)
-  const page = adapter.parse(await response.json(), cursor, query)
+  let page: Page
+  if (!response.ok) {
+    const location = response.headers.get('location')
+    const next =
+      location && [301, 302, 303, 307, 308].includes(response.status)
+        ? adapter.redirectCursor?.(url, location)
+        : undefined
+    if (!next) throw new InputError('Provider returned HTTP ' + response.status)
+    page = { jobs: [], next }
+  } else {
+    const raw = adapter.html ? await readHtml(response) : await response.json()
+    page = adapter.parse(raw, cursor, query)
+  }
   signal.throwIfAborted()
-  const expires = Math.min(seen + adapter.reuse, ...page.jobs.map((j) => j.expires ?? Infinity))
+  // A portal can still advertise expired jobs. Pass them to recordPage for cleanup,
+  // but keep only current listings in the reusable copy.
+  const now = Date.now()
+  const jobs = page.jobs.filter((job) => (job.expires ?? Infinity) > now)
+  const expires = Math.min(seen + adapter.reuse, ...jobs.map((j) => j.expires ?? Infinity))
   if (expires > Date.now())
     conn
       .prepare('INSERT OR REPLACE INTO page_cache VALUES(?,?,?,?,?)')
-      .run(id, url.href, seen, expires, JSON.stringify(page))
+      .run(id, url.href, seen, expires, JSON.stringify({ ...page, jobs }))
   return { page, seen }
 }
 
