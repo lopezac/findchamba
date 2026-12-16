@@ -13,7 +13,7 @@ export function Brand({ code }: { code: Code }) {
       </span>
     )
   if (code === 'jobicy')
-    return <span className="board bg-[#fff0e8] text-[#e86632] text-[17px] font-black">J</span>
+    return <span className="board bg-muted text-ink text-[17px] font-black">J</span>
   return (
     <span className="board bg-[#222c42] text-white">
       <Globe2 size={16} />

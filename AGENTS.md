@@ -1,29 +1,26 @@
 # Contributing to FindChamba
 
-## Before making changes
-
-- Read the [README](README.md), including the delivery and verification summary. Check the current files and the requested scope before adding dependencies or schema.
-- Use the [user stories](docs/user-stories.md) for behavior and [requirements](docs/requirements.md) for cross-cutting rules. Use the [glossary](docs/glossary.md) consistently. Check the [domain](docs/domain-model.md) and [data](docs/er-model.md) models when changing identity, history or persistence.
-- Keep [backlog candidates](docs/backlog.md) separate from the product specification. Confirm the license choice before adding a license.
-
 ## Working conventions
 
+- Read the [README](README.md) and check the relevant code and tests before making changes. Check the [migrations](migrations/) when changing persistence.
+- Keep documentation lightweight. Update the README when setup, usage or verification changes. Confirm the license choice before adding a license.
 - Use **FindChamba** in prose and `findchamba` in package and service names. Write repository content, code, comments, tests, workflow names, internal messages and commits in English.
-- Describe the complete product in `docs/`. Keep the delivery summary in the README. Retired IDs BR-007, US-011 and US-012 remain reserved.
-- Keep IDs stable. Use `US-001`, `NFR-001`, `BR-001` and `BL-001` as the respective formats. Keep acceptance criteria with their story. Link to shared rules instead of copying them.
 - Use synthetic fixtures. Keep personal profiles, applications, CVs, databases, backups, tokens and private exports out of Git, logs and workflow definitions.
+- Send a CV to OpenAI or Claude only on explicit request and never store it locally. Keep saved API keys on the server, outside SQLite and backups.
 - Before adding a provider, check its current access terms. Document allowed use, attribution, original links, retention and request limits with the adapter. Keep live provider calls out of routine tests.
 
 ## Implementation conventions
 
 - Keep one Next.js application and one npm package. Use typed server-side [adapters](lib/providers/README.md), Zod at input boundaries and Drizzle with versioned SQL migrations. Keep provider access on demand and test without live traffic.
-- Keep identity, discovery, viewing and tracking separate. Store original application links unchanged. Reuse cached pages across searches, bound requests and purge expired copies including explanations.
+- Merge listings only on reliable vacancy evidence. Keep original application links unchanged. Evaluate each listing independently and treat missing information as unknown.
+- Record first discovery atomically with the first result. Keep it independent of views, dismissal and applications.
+- Bound provider requests and reuse cached pages across searches. Purge expired content and explanations while preserving personal history.
 - Keep FindChamba local and usable offline. Do not add a required external service, CLI, agent, automatic applications or scheduling. Review actual usage before prioritizing new providers, statistics, filters or Spanish UI support.
 - Earlier research used the separate `job-radar` project. Preserve its MIT notice if reusing substantial code. Do not copy personal data or its Remote Rocketship scraper.
 
 ## Working with application records
 
-When working with an existing installation, follow the installed migrations and [logical data model](docs/er-model.md) for the user's local SQLite database. Only make changes the user requested. All supported tracking actions must work in the web app under the same [application rules](docs/domain-model.md#application-lifecycle).
+Only make requested changes to the user's local database. Keep every tracking action available in the web app. The [tracking migration](migrations/002-tracking.sql) enforces status transitions, event dates and undo rules for both web and agent updates.
 
 - Verify the database path and schema version before writing. Use a consistent local SQLite backup before bulk changes. Keep backups outside Git.
 - Match the job and application attempt using reliable evidence. If several applications fit, leave them unchanged and ask the user to identify the right one. A lack of email is never evidence of rejection.
@@ -93,6 +90,6 @@ Read `application_state.status` and `applied_on` for the current outcome and sub
 
 ## Verification
 
-For documentation changes, check relative links, render changed Mermaid diagrams and run `git diff --check` for tracked changes or `git diff --cached --check` for staged changes. Review new files as well.
+For documentation changes, check relative links and run `git diff --check` for tracked changes or `git diff --cached --check` for staged changes. Review new files as well.
 
 Add automated tests with each working path. Use fixed provider responses, real temporary SQLite databases for persistence and browser tests for complete user journeys. Document setup and checks in the README as commands become available.

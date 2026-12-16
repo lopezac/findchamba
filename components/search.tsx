@@ -1,117 +1,20 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import {
   ArrowRight,
   BookmarkPlus,
   ChevronDown,
-  MapPin,
   Pencil,
   Play,
-  Plus,
   Search,
   SlidersHorizontal,
   X,
 } from 'lucide-react'
-import {
-  codes,
-  providers,
-  arrangements,
-  levels,
-  profileSchema,
-  criteriaSchema,
-  type Profile,
-  type Criteria,
-  type Saved,
-} from '@/lib/model'
+import { codes, providers, criteriaSchema, defaults, type Criteria, type Saved } from '@/lib/model'
 import type { Workspace } from '@/lib/workspace'
-import { Brand, Modal, type Send } from './common'
+import { Brand, type Send } from './common'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
 
-type ProfileProps = { profile: Profile; update: (p: Profile) => void }
-function Country({ profile, update }: ProfileProps) {
-  return (
-    <label>
-      Country
-      <span className="relative">
-        <MapPin size={16} className="absolute left-3 top-3 text-secondary" />
-        <Input
-          className="pl-9"
-          required
-          placeholder="e.g. Argentina"
-          value={profile.country}
-          onChange={(e) => update({ ...profile, country: e.target.value })}
-        />
-      </span>
-    </label>
-  )
-}
-function Background({ profile, update }: ProfileProps) {
-  return (
-    <>
-      <label>
-        Existing skills
-        <Input
-          placeholder="Python, SQL"
-          value={profile.skills}
-          onChange={(e) => update({ ...profile, skills: e.target.value })}
-        />
-      </label>
-      <label>
-        Years of experience
-        <Input
-          type="number"
-          min={0}
-          max={100}
-          step="any"
-          placeholder="Any"
-          value={profile.years ?? ''}
-          onChange={(e) =>
-            update({ ...profile, years: e.target.value === '' ? null : Number(e.target.value) })
-          }
-        />
-      </label>
-      <label>
-        Languages
-        <Input
-          placeholder="Spanish, English"
-          value={profile.languages}
-          onChange={(e) => update({ ...profile, languages: e.target.value })}
-        />
-      </label>
-    </>
-  )
-}
-export function ProfileForm({
-  initial,
-  send,
-  close,
-}: {
-  initial: Profile
-  send: Send
-  close: () => void
-}) {
-  const [profile, update] = useState(initial)
-  const [error, setError] = useState('')
-  return (
-    <Modal title="My profile" close={close}>
-      <form
-        className="stack"
-        onSubmit={async (e) => {
-          e.preventDefault()
-          const result = profileSchema.safeParse(profile)
-          if (!result.success) return setError(result.error.issues[0].message)
-          if (await send({ type: 'profile', profile })) close()
-        }}
-      >
-        <p>Your background is stored locally. Separate multiple skills or languages with commas.</p>
-        <Country profile={profile} update={update} />
-        <Background profile={profile} update={update} />
-        {error && <p role="alert">{error}</p>}
-        <Button type="submit">Save profile</Button>
-      </form>
-    </Modal>
-  )
-}
 export function SavedList({
   data,
   send,
@@ -123,233 +26,270 @@ export function SavedList({
   edit: (s: Saved) => void
   busy: boolean
 }) {
+  const list = useRef<HTMLDetailsElement>(null)
   if (!data.searches.length) return null
   return (
-    <section className="panel p-5">
-      <h2 className="mb-3">Saved searches</h2>
-      {data.searches.map((s) => (
-        <div key={s.id} className="flex gap-1 items-center border-t border-line pt-2 mt-2">
-          <div className="flex-1 min-w-0">
-            <b className="block break-words">{s.name}</b>
-            <p className="text-xs">
-              {s.criteria.roles} · {s.criteria.sources.length}{' '}
-              {s.criteria.sources.length === 1 ? 'source' : 'sources'}
-            </p>
-          </div>
-          <Button variant="ghost" size="icon" aria-label={'Edit ' + s.name} onClick={() => edit(s)}>
-            <Pencil />
-          </Button>
-          <Button
-            variant="soft"
-            size="icon"
-            aria-label={'Run ' + s.name}
-            disabled={busy}
-            onClick={() => send({ type: 'run', id: s.id })}
+    <details
+      ref={list}
+      className="saved-searches"
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.currentTarget.open = false
+          e.currentTarget.querySelector('summary')?.focus()
+        }
+      }}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false
+      }}
+    >
+      <summary className="flex items-center gap-2 h-10 px-3 rounded-lg border border-line bg-white whitespace-nowrap">
+        Saved searches
+        <span className="count">{data.searches.length}</span>
+        <ChevronDown size={16} className="ml-auto" />
+      </summary>
+      <div className="panel saved-menu">
+        {data.searches.map((s) => (
+          <div
+            key={s.id}
+            className="flex gap-1 items-center border-t first:border-t-0 border-line py-2"
           >
-            <Play />
-          </Button>
-        </div>
-      ))}
-    </section>
+            <div className="flex-1 min-w-0">
+              <b className="block break-words">{s.name}</b>
+              <p className="text-xs">
+                {s.criteria.technologies && s.criteria.technologies + ' · '}
+                {s.criteria.sources.length} {s.criteria.sources.length === 1 ? 'source' : 'sources'}
+              </p>
+            </div>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={'Edit ' + s.name}
+              onClick={() => {
+                if (list.current) list.current.open = false
+                edit(s)
+              }}
+            >
+              <Pencil />
+            </Button>
+            <Button
+              variant="soft"
+              size="icon"
+              aria-label={'Run ' + s.name}
+              disabled={busy || !data.preferences.roles}
+              onClick={() => {
+                if (list.current) list.current.open = false
+                void send({ type: 'run', id: s.id })
+              }}
+            >
+              <Play />
+            </Button>
+          </div>
+        ))}
+      </div>
+    </details>
   )
 }
-type SearchProps = ProfileProps & {
+type SearchProps = {
+  ready: boolean
+  preferences: () => void
   initial: Criteria
   editing?: Saved
   send: Send
   busy: boolean
   reset: () => void
 }
-export function SearchForm({ profile, update, initial, editing, send, busy, reset }: SearchProps) {
+export function SearchForm({
+  ready,
+  preferences,
+  initial,
+  editing,
+  send,
+  busy,
+  reset,
+}: SearchProps) {
   const [criteria, set] = useState(editing?.criteria ?? initial)
   const change = (partial: Partial<Criteria>) => set({ ...criteria, ...partial })
   const [name, setName] = useState(editing?.name ?? '')
-  const [naming, setNaming] = useState(false)
-  const [error, setError] = useState('')
-  const filters = [
-    criteria.eligible,
-    criteria.experience,
-    criteria.level !== 'Any',
-    criteria.arrangement !== 'Any',
+  const [expanded, expand] = useState(false)
+  const active = [
     criteria.days,
     criteria.technologies,
     criteria.exclude,
+    criteria.sources.length !== codes.length,
   ].filter(Boolean).length
+  const [naming, setNaming] = useState(false)
+  const [error, setError] = useState('')
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    const profileResult = profileSchema.safeParse(profile),
-      result = criteriaSchema.safeParse(criteria)
-    if (!profileResult.success) return setError(profileResult.error.issues[0].message)
-    if (!result.success) return setError(result.error.issues[0].message)
+    if (!ready) return preferences()
+    const result = criteriaSchema.safeParse(criteria)
+    if (!result.success) {
+      return setError(result.error.issues[0].message)
+    }
     setError('')
     if (editing || naming) {
       if (!name.trim()) return setError('Enter a search name')
-      if (await send({ type: 'save', profile, criteria, name, id: editing?.id })) {
+      if (await send({ type: 'save', criteria, name, id: editing?.id })) {
         setNaming(false)
         reset()
       }
     } else if ((e.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'save')
       setNaming(true)
-    else await send({ type: 'adhoc', profile, criteria })
+    else if (await send({ type: 'adhoc', criteria })) expand(false)
+  }
+  // Below the sidebar breakpoint the filters open as a drawer from the left.
+  const panel = useRef<HTMLElement>(null)
+  const toggle = useRef<HTMLButtonElement>(null)
+  function open() {
+    expand(true)
+    requestAnimationFrame(() => panel.current?.focus({ preventScroll: true }))
+  }
+  function collapse() {
+    expand(false)
+    if (toggle.current?.offsetParent) toggle.current.focus()
   }
   return (
-    <form className="panel p-[22px] stack" onSubmit={submit}>
-      <div className="flex items-center justify-between">
-        <h2 className="flex items-center gap-2">
-          <SlidersHorizontal size={19} />
-          {editing ? 'Edit search' : 'New search'}
-        </h2>
-        {editing ? (
-          <Button size="icon" variant="ghost" aria-label="Cancel edit" onClick={reset}>
-            <X />
-          </Button>
-        ) : (
+    <form
+      className="search-form"
+      onSubmit={submit}
+      onInvalid={(e) => {
+        if (panel.current?.contains(e.target as Node)) expand(true)
+      }}
+    >
+      <section
+        className="filters"
+        id="search-filters"
+        aria-labelledby="filters-title"
+        data-open={expanded}
+        tabIndex={-1}
+        ref={panel}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape' && expanded) collapse()
+        }}
+      >
+        <div className="filters-head">
+          <h2 id="filters-title">Filters</h2>
+          {active > 0 && <span className="count">{active}</span>}
           <button
             type="button"
-            className="subtle"
+            className="subtle ml-auto"
             onClick={() => {
-              set({
-                ...initial,
-                roles: '',
-                days: null,
-                arrangement: 'Any',
-                level: 'Any',
-                technologies: '',
-                exclude: '',
-                eligible: false,
-                experience: false,
-                sources: [...codes],
-              })
+              set(defaults)
               setError('')
-              setNaming(false)
             }}
           >
             Reset
           </button>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="drawer-only -mr-2"
+            aria-label="Close filters"
+            onClick={collapse}
+          >
+            <X />
+          </Button>
+        </div>
+        <label>
+          Posted within (days)
+          <Input
+            placeholder="Any time"
+            type="number"
+            min={1}
+            max={3650}
+            value={criteria.days ?? ''}
+            onChange={(e) => change({ days: e.target.value ? Number(e.target.value) : null })}
+          />
+        </label>
+        <label>
+          Desired technologies
+          <Input
+            aria-label="Desired technologies"
+            aria-description="Match any listed technology"
+            placeholder="Any of Go, React"
+            value={criteria.technologies}
+            onChange={(e) => change({ technologies: e.target.value })}
+          />
+        </label>
+        <label>
+          Exclude keywords
+          <Input
+            placeholder="Intern, blockchain"
+            value={criteria.exclude}
+            onChange={(e) => change({ exclude: e.target.value })}
+          />
+        </label>
+        <fieldset>
+          <legend>Sources</legend>
+          {codes.map((code) => (
+            <label className="check source" key={code}>
+              <input
+                type="checkbox"
+                checked={criteria.sources.includes(code)}
+                onChange={(e) =>
+                  change({
+                    sources: e.target.checked
+                      ? [...criteria.sources, code]
+                      : criteria.sources.filter((v) => v !== code),
+                  })
+                }
+              />
+              {providers[code]}
+              <Brand code={code} />
+            </label>
+          ))}
+        </fieldset>
+        <Button variant="outline" className="drawer-only w-full" onClick={collapse}>
+          Done
+        </Button>
+      </section>
+      {expanded && <div className="drawer-backdrop" aria-hidden="true" onClick={collapse} />}
+      <div className="search-actions">
+        <Button
+          ref={toggle}
+          variant="outline"
+          className="filters-toggle"
+          aria-label="Filters"
+          aria-description={active ? `${active} active` : undefined}
+          aria-expanded={expanded}
+          aria-controls="search-filters"
+          onClick={() => (expanded ? collapse() : open())}
+        >
+          <SlidersHorizontal />
+          Filters
+          {active > 0 && <span className="count">{active}</span>}
+        </Button>
+        {!(editing || naming) && (
+          <>
+            <Button type="submit" className="search-submit" disabled={busy || !ready}>
+              <Search />
+              Search jobs
+            </Button>
+            <Button
+              variant="outline"
+              type="submit"
+              value="save"
+              className="save-search"
+              disabled={busy || !ready}
+            >
+              <BookmarkPlus />
+              Save search
+            </Button>
+          </>
+        )}
+        {ready && !editing && !naming && (
+          <button type="button" className="subtle edit-preferences" onClick={preferences}>
+            Edit preferences
+          </button>
         )}
       </div>
-      <label>
-        Target roles
-        <Input
-          aria-label="Target roles"
-          placeholder="e.g. Backend, Back-end"
-          required
-          value={criteria.roles}
-          onChange={(e) => change({ roles: e.target.value })}
-        />
-        <small>Separate roles or spellings with commas</small>
-      </label>
-      <Country profile={profile} update={update} />
-      <details className="filters">
-        <summary className="flex items-center gap-2">
-          More filters {filters > 0 && <span className="count">{filters}</span>}
-          <ChevronDown className="ml-auto" size={16} />
-        </summary>
-        <div className="stack pt-4">
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={criteria.eligible}
-              onChange={(e) => change({ eligible: e.target.checked })}
-            />
-            Eligible in my country
-          </label>
-          <label>
-            Work arrangement
-            <select
-              value={criteria.arrangement}
-              onChange={(e) => change({ arrangement: e.target.value as Criteria['arrangement'] })}
-            >
-              {['Any', ...arrangements].map((a) => (
-                <option key={a}>{a}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Seniority
-            <select
-              value={criteria.level}
-              onChange={(e) => change({ level: e.target.value as Criteria['level'] })}
-            >
-              {['Any', ...levels].map((a) => (
-                <option key={a}>{a}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Posted within (days)
-            <Input
-              placeholder="Any time"
-              type="number"
-              min={1}
-              max={3650}
-              value={criteria.days ?? ''}
-              onChange={(e) => change({ days: e.target.value ? Number(e.target.value) : null })}
-            />
-          </label>
-          <label>
-            Desired technologies
-            <Input
-              aria-label="Desired technologies"
-              placeholder="Go, React"
-              value={criteria.technologies}
-              onChange={(e) => change({ technologies: e.target.value })}
-            />
-            <small>Match any listed technology</small>
-          </label>
-          <label>
-            Exclude keywords
-            <Input
-              placeholder="Intern, blockchain"
-              value={criteria.exclude}
-              onChange={(e) => change({ exclude: e.target.value })}
-            />
-          </label>
-          <h3>My background</h3>
-          <Background profile={profile} update={update} />
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={criteria.experience}
-              onChange={(e) => change({ experience: e.target.checked })}
-            />
-            Filter by my experience
-          </label>
-          {criteria.experience && profile.years === null && (
-            <small>Enter years of experience to apply this filter.</small>
-          )}
-        </div>
-      </details>
-      <fieldset>
-        <legend className="mb-2 font-semibold">Sources</legend>
-        {codes.map((code) => (
-          <label className="check source" key={code}>
-            <Brand code={code} />
-            {providers[code]}
-            <input
-              className="ml-auto"
-              type="checkbox"
-              checked={criteria.sources.includes(code)}
-              onChange={(e) =>
-                change({
-                  sources: e.target.checked
-                    ? [...criteria.sources, code]
-                    : criteria.sources.filter((v) => v !== code),
-                })
-              }
-            />
-          </label>
-        ))}
-      </fieldset>
-      {criteria.eligible && (
-        <small>Location filter uses your country. Unknown eligibility stays visible.</small>
-      )}
       {error && <p role="alert">{error}</p>}
-      {editing || naming ? (
-        <>
+      {(editing || naming) && (
+        <div className="naming">
           <label>
             Search name
             <Input
+              autoFocus
               required
               maxLength={180}
               value={name}
@@ -358,7 +298,7 @@ export function SearchForm({ profile, update, initial, editing, send, busy, rese
             />
           </label>
           <div className="flex gap-2">
-            <Button type="submit" className="flex-1" disabled={busy}>
+            <Button type="submit" className="flex-1" disabled={busy || !ready}>
               {editing ? 'Save changes' : 'Save search'}
               <ArrowRight />
             </Button>
@@ -366,82 +306,8 @@ export function SearchForm({ profile, update, initial, editing, send, busy, rese
               Cancel
             </Button>
           </div>
-        </>
-      ) : (
-        <div className="grid gap-2.5">
-          <Button size="lg" type="submit" disabled={busy}>
-            <Search />
-            Search jobs
-          </Button>
-          <Button variant="outline" type="submit" value="save" disabled={busy}>
-            <BookmarkPlus />
-            Save search
-          </Button>
         </div>
       )}
     </form>
-  )
-}
-export function Manual({
-  send,
-  close,
-  open,
-}: {
-  send: Send
-  close: () => void
-  open: (id: number) => void
-}) {
-  const [existing, setExisting] = useState<number>()
-  return (
-    <Modal title="Add a job" close={close}>
-      <form
-        className="stack"
-        onSubmit={async (e) => {
-          e.preventDefault()
-          const data = new FormData(e.currentTarget)
-          const field = (name: string) => String(data.get(name)).trim()
-          const reply = await send({
-            type: 'manual',
-            title: field('title'),
-            employer: field('employer'),
-            url: field('link'),
-            notes: field('notes'),
-          })
-          if (reply?.job) {
-            if (reply.duplicate) setExisting(reply.job)
-            else open(reply.job)
-          }
-        }}
-      >
-        <label>
-          Title
-          <Input name="title" required pattern=".*\S.*" maxLength={180} />
-        </label>
-        <label>
-          Employer
-          <Input name="employer" required pattern=".*\S.*" maxLength={180} />
-        </label>
-        <label>
-          Vacancy link
-          <Input name="link" type="url" placeholder="https://…" pattern="https?://.+" />
-        </label>
-        <label>
-          Personal notes
-          <textarea name="notes" />
-        </label>
-        {existing && (
-          <div>
-            This link is already in your catalog.{' '}
-            <button type="button" className="link" onClick={() => open(existing)}>
-              Open existing job
-            </button>
-          </div>
-        )}
-        <Button type="submit">
-          <Plus />
-          Add job
-        </Button>
-      </form>
-    </Modal>
   )
 }

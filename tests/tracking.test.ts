@@ -1,18 +1,15 @@
 import { expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { act } from '../lib/actions'
-import { openDatabase } from '../lib/db'
+import { openDatabase, type DB } from '../lib/db'
+import { jobs } from '../lib/tables'
 import { workspace } from '../lib/workspace'
 import { temporary } from './helpers'
 import { transitions, type Status } from '../lib/model'
 
-const manual = {
-  type: 'manual',
-  title: 'Test',
-  employer: 'Example',
-  notes: 'Keep',
-  url: '',
-} as const
+function seedJob(db: DB) {
+  db.insert(jobs).values({ discovered: 1, notes: 'Keep' }).run()
+}
 const event = (status: Status, attempt?: number, date = '2026-01-02') => ({
   type: 'event' as const,
   status,
@@ -23,7 +20,7 @@ const event = (status: Status, attempt?: number, date = '2026-01-02') => ({
 })
 it('upgrades populated version 1 and enforces both halves of a new attempt', () => {
   const { db, file } = temporary(1)
-  act(db, manual)
+  seedJob(db)
   db.$client.close()
   const upgraded = openDatabase(file)
   const sql = upgraded.$client
@@ -39,7 +36,7 @@ it('upgrades populated version 1 and enforces both halves of a new attempt', () 
 })
 it('executes the documented agent SQL, permits exact retries, and protects personal notes', () => {
   const { db } = temporary()
-  act(db, manual)
+  seedJob(db)
   const examples = [...readFileSync('AGENTS.md', 'utf8').matchAll(/```sql\n([\s\S]*?)\n```/g)].map(
     (m) => m[1],
   )
@@ -69,7 +66,7 @@ it('executes the documented agent SQL, permits exact retries, and protects perso
 })
 it('checks chronology, real dates, latest-only undo, and replay through both paths', () => {
   const { db } = temporary()
-  act(db, manual)
+  seedJob(db)
   const first = event('Pending')
   act(db, first)
   act(db, first)
@@ -102,7 +99,7 @@ it('checks chronology, real dates, latest-only undo, and replay through both pat
 })
 it('exercises the transition matrix against SQLite', () => {
   const { db } = temporary()
-  act(db, manual)
+  seedJob(db)
   const paths = {
     Untracked: [],
     Pending: ['Pending'],
@@ -131,7 +128,7 @@ it('exercises the transition matrix against SQLite', () => {
 
 it('makes a consistent verified backup using the documented procedure while SQLite is open', async () => {
   const { db, file } = temporary()
-  act(db, manual)
+  seedJob(db)
   act(db, event('Applied'))
   const script = readFileSync('AGENTS.md', 'utf8').split("\u003c\u003c'JS'\n")[1].split('\nJS\n')[0]
   const { execFileSync } = await import('node:child_process')

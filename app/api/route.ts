@@ -4,17 +4,8 @@ import { command, InputError } from '@/lib/model'
 import { workspace } from '@/lib/workspace'
 import { act } from '@/lib/actions'
 import { execute, stop, watchStart } from '@/lib/runner'
+import { denied, local } from './local'
 
-const denied = () => new Response(null, { status: 403 })
-function local(request: Request) {
-  const host = request.headers.get('host') ?? ''
-  const origin = request.headers.get('origin')
-  return (
-    /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host) &&
-    (!origin || origin === 'http://' + host) &&
-    request.headers.get('sec-fetch-site') !== 'cross-site'
-  )
-}
 export function GET(request: Request) {
   if (!local(request)) return denied()
   return Response.json(workspace(database()), { headers: { 'Cache-Control': 'no-store' } })

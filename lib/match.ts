@@ -1,4 +1,11 @@
-import { type Posting, type Snapshot, type Evidence, split } from './model'
+import {
+  type Posting,
+  type Snapshot,
+  type Evidence,
+  type Preferences,
+  runFilters,
+  split,
+} from './model'
 
 const normalized = (s: string) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').trim()
 const names = new Intl.DisplayNames('en', { type: 'region', fallback: 'none' })
@@ -76,7 +83,7 @@ export function eligibility(country: string, locations: string[], zones?: number
 
 export function requiredYears(text: string) {
   const matches = text.matchAll(
-    /\b(\d{1,2})(?:\s*[-–]\s*\d+)?\+?\s*(?:years?|yrs?|años?)\s*(?:of |de |['’] )?(?:[\w+-]+ ){0,3}(?:experience|experiencia)\b/gi,
+    /\b(\d{1,2}(?:[.,]\d+)?)(?:\s*(?:[-–—]|to|a)\s*\d+)?\s*\+?\s*(?:years?|yrs?|años?)\s*(?:of |de |['’] )?(?:[\w+-]+ ){0,3}(?:experience|experiencia)\b/gi,
   )
   const values = []
   for (const match of matches) {
@@ -92,23 +99,46 @@ export function requiredYears(text: string) {
       )
     )
       continue
-    values.push(Number(match[1]))
+    values.push(Number(match[1].replace(',', '.')))
   }
-  return values.length ? Math.max(...values) : null
+  if (values.length) return Math.max(...values)
+  return /\b(?:no (?:prior )?experience (?:required|needed)|sin experiencia)\b/i.test(text)
+    ? 0
+    : null
 }
-function level(s: string) {
-  if (/\b(semi[ -]senior|mid(?:dle|weight)?|intermediate)\b/i.test(s)) return 'Mid-level'
-  if (/\b(junior|jr|entry|intern|trainee)\b/i.test(s)) return 'Junior'
-  if (/\b(lead|principal|staff)\b/i.test(s)) return 'Lead'
-  if (/\b(senior|sr)\b/i.test(s)) return 'Senior'
-  return ['Manager', 'Director', 'Executive'].find((l) => s.toLowerCase().includes(l.toLowerCase()))
+type Level = Preferences['levels'][number]
+function level(s: string): Level | undefined {
+  if (/\b(semi[ -]?(?:senior|sr)|ssr)\b/.test(s)) return 'Semi-senior'
+  if (/\b(mid(?:dle|weight)?|intermediate)\b/.test(s)) return 'Mid-level'
+  if (/\b(trainee|intern|internship)\b/.test(s)) return 'Trainee'
+  if (/\bentry(?:[ -]?level)?\b/.test(s)) return 'Entry-level'
+  if (/\b(junior|jr)\b/.test(s)) return 'Junior'
+  if (/\b(lead|principal|staff)\b/.test(s)) return 'Lead'
+  if (/\b(senior|sr)\b/.test(s)) return 'Senior'
+  if (/\bmanager\b/.test(s)) return 'Manager'
+  if (/\bdirector\b/.test(s)) return 'Director'
+  if (/\bexecutive\b/.test(s)) return 'Executive'
+}
+function seniority(labels: string[]) {
+  const found = new Set<Level>()
+  for (const label of labels) {
+    for (const part of normalized(label)
+      .replaceAll('_', ' ')
+      .split(/[,/|&]|\bor\b/)) {
+      const value = level(part)
+      if (value) found.add(value)
+    }
+  }
+  return [...found]
 }
 function contains(text: string, word: string) {
   const escaped = word.replace(/[.*+?^$()|[\]\\]/g, '\\$&')
   return new RegExp('(?<![\\p{L}\\d])' + escaped + '(?![\\p{L}\\d])', 'iu').test(text)
 }
 
-export function match(p: Posting, { profile, criteria: c }: Snapshot, at: number): Evidence | null {
+export function match(p: Posting, input: Snapshot, at: number): Evidence | null {
+  const { profile, criteria: c } = input
+  const filters = runFilters(input)
   const role = split(c.roles).find((r) => normalized(p.title).includes(normalized(r)))
   if (!role) return null
   const text = [p.title, p.description, ...(p.tags ?? [])].join(' ')
@@ -116,15 +146,16 @@ export function match(p: Posting, { profile, criteria: c }: Snapshot, at: number
   const reasons = ['Title contains “' + role + '”']
   const unknown: string[] = []
   const eligible = eligibility(profile.country, p.location, p.offsets)
-  if (c.eligible && eligible === false) return null
+  if (filters.eligible && eligible === false) return null
   if (eligible === null) unknown.push('Location eligibility')
   else reasons.push((eligible ? 'Eligible in ' : 'Restricted in ') + profile.country)
   if (!p.arrangement) unknown.push('Work arrangement')
-  else if (c.arrangement !== 'Any' && c.arrangement !== p.arrangement) return null
+  else if (filters.arrangements.length && !filters.arrangements.includes(p.arrangement)) return null
   else reasons.push(p.arrangement)
-  const levels = (p.seniority?.length ? p.seniority : [p.title]).map(level).filter(Boolean)
+  const provided = seniority(p.seniority ?? [])
+  const levels = provided.length ? provided : seniority([p.title])
   if (!levels.length) unknown.push('Seniority')
-  else if (c.level !== 'Any' && !levels.includes(c.level)) return null
+  else if (filters.levels.length && !levels.some((v) => filters.levels.includes(v))) return null
   else reasons.push(levels.join(' / '))
   if (!p.posted) unknown.push('Posting date')
   else {
@@ -135,7 +166,11 @@ export function match(p: Posting, { profile, criteria: c }: Snapshot, at: number
   const minimum = requiredYears(p.description)
   if (minimum === null) unknown.push('Required experience')
   else {
-    if (c.experience && profile.years !== null && profile.years < minimum) return null
+    if (
+      minimum < (filters.minYears ?? 0) ||
+      (filters.maxYears !== null && minimum > filters.maxYears)
+    )
+      return null
     reasons.push('Experience: ' + minimum + '+ years')
   }
   const requested = split(c.technologies)

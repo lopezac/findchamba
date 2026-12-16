@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { and, eq, isNull, sql } from 'drizzle-orm'
 import type { DB } from './db'
 import { jobs, listings, results, runs, sources, support } from './tables'
-import { type Command, type Facts, type Posting, InputError } from './model'
+import { type Facts, type Posting, InputError } from './model'
 import { match } from './match'
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
@@ -31,24 +31,6 @@ function vacancyKey(raw: string) {
 }
 function byVacancy(db: DB, key: string | null) {
   return key ? db.select().from(jobs).where(eq(jobs.vacancy, key)).get() : undefined
-}
-export function manual(db: DB, c: Extract<Command, { type: 'manual' }>) {
-  const vacancy = c.url ? vacancyKey(c.url) : null
-  const existing = byVacancy(db, vacancy)
-  if (existing) return { job: existing.id, duplicate: true }
-  const { id } = db
-    .insert(jobs)
-    .values({
-      title: c.title,
-      employer: c.employer,
-      notes: c.notes,
-      manualUrl: c.url || null,
-      vacancy,
-      discovered: Date.now(),
-    })
-    .returning()
-    .get()
-  return { job: id }
 }
 function listingKey(p: Posting) {
   return p.key ? 'id:' + hash(p.key) : 'url:' + hash(normalizeUrl(p.url))

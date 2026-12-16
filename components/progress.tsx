@@ -1,5 +1,5 @@
 import { ChevronDown, LoaderCircle, RotateCcw, Square } from 'lucide-react'
-import { providers } from '@/lib/model'
+import { providers, runFilters } from '@/lib/model'
 import type { HistoryRun } from '@/lib/workspace'
 import { Button } from './ui/button'
 import type { Send } from './common'
@@ -19,8 +19,9 @@ export function Progress({
     <section className="panel divide-y divide-line">
       {runs.map((r) => {
         const { criteria: c, profile: p } = r.input
+        const filters = runFilters(r.input)
         return (
-          <div key={r.id} className="p-4 space-y-3">
+          <div key={r.id} className="px-4 py-2">
             <div className="flex items-center flex-wrap gap-2">
               <button onClick={() => select(r.id)} className="font-bold hover:text-primary">
                 #{r.id} {r.input.name}
@@ -64,29 +65,6 @@ export function Progress({
                 )}
               </div>
             </div>
-            <div className="overflow-auto">
-              <table className="w-full text-xs whitespace-nowrap">
-                <thead>
-                  <tr>
-                    {['Source', 'Status', 'Scanned', 'Matched', 'Known', 'New'].map((v) => (
-                      <th key={v}>{v}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {r.sources.map((s) => (
-                    <tr key={s.code}>
-                      <td>{providers[s.code]}</td>
-                      <td className="capitalize">{s.status}</td>
-                      <td>{s.scanned}</td>
-                      <td>{s.matched}</td>
-                      <td>{s.matched - s.fresh}</td>
-                      <td>{s.fresh}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
             {r.sources
               .filter((s) => s.error)
               .map((s) => (
@@ -95,19 +73,46 @@ export function Progress({
                   {s.retry ? ' · Retry after ' + new Date(s.retry).toLocaleString() : ''}
                 </p>
               ))}
-            <details>
-              <summary className="flex items-center gap-2 text-xs text-secondary">
+            <details key={r.outcome} open={r.outcome !== 'completed'} className="run-details">
+              <summary className="flex items-center gap-2 text-xs text-secondary py-1">
                 <ChevronDown size={14} />
                 {new Date(r.started).toLocaleString()} · {r.matched} matched · {r.matched - r.fresh}{' '}
                 known · {r.fresh} new
               </summary>
+              <div className="overflow-auto">
+                <table className="w-full text-xs whitespace-nowrap">
+                  <thead>
+                    <tr>
+                      {['Source', 'Status', 'Scanned', 'Matched', 'Known', 'New'].map((v) => (
+                        <th key={v}>{v}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {r.sources.map((s) => (
+                      <tr key={s.code}>
+                        <td>{providers[s.code]}</td>
+                        <td className="capitalize">{s.status}</td>
+                        <td>{s.scanned}</td>
+                        <td>{s.matched}</td>
+                        <td>{s.matched - s.fresh}</td>
+                        <td>{s.fresh}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
               <p className="mt-2 text-xs">
                 {[
                   c.roles,
-                  c.eligible ? p.country : 'Any country',
-                  c.arrangement + ' arrangement',
-                  c.level + ' level',
-                  c.experience && p.years !== null ? p.years + ' years' : '',
+                  filters.eligible ? p.country : 'Any country',
+                  filters.arrangements.join(', ') || 'Any arrangement',
+                  filters.levels.join(', ') || 'Any seniority',
+                  filters.maxYears !== null
+                    ? `${filters.minYears ?? 0}–${filters.maxYears} years required`
+                    : filters.minYears
+                      ? `${filters.minYears}+ years required`
+                      : '',
                   c.days ? c.days + ' days' : '',
                   c.technologies,
                   c.exclude ? 'Exclude ' + c.exclude : '',

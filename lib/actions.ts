@@ -1,10 +1,12 @@
 import { and, eq, isNull, sql } from 'drizzle-orm'
 import type { DB } from './db'
-import { manual } from './catalog'
 import {
   type Command,
-  type Criteria,
+  type StoredPreferences,
   type Profile,
+  criteriaSchema,
+  emptyPreferences,
+  readPreferences,
   type Snapshot,
   defaults,
   emptyProfile,
@@ -22,10 +24,17 @@ export function settings(db: DB) {
   const row = db.select().from(profiles).get()
   return {
     profile: row ? { ...row.background, country: row.country } : emptyProfile,
-    defaults: row?.preferences ?? defaults,
+    preferences: row ? readPreferences(row.preferences) : emptyPreferences,
+    defaults: row ? criteriaSchema.parse(row.preferences) : defaults,
   }
 }
-function saveProfile(db: DB, { country, ...background }: Profile, preferences: Criteria) {
+function searchSettings(db: DB) {
+  const { profile, preferences } = settings(db)
+  if (!profile.country || !preferences.roles)
+    throw new InputError('Set your country and target roles in Preferences first.')
+  return { profile, preferences }
+}
+function saveProfile(db: DB, { country, ...background }: Profile, preferences: StoredPreferences) {
   const data = { country, background, preferences }
   db.insert(profiles)
     .values({ id: 1, ...data })
@@ -61,16 +70,19 @@ export function cancel(db: DB, batch: string) {
     })
     .immediate()
 }
-export type Reply = { batch?: string; job?: number; duplicate?: boolean }
+export type Reply = { batch?: string }
 export function act(db: DB, c: Command): Reply {
   return db.$client
     .transaction((): Reply => {
       switch (c.type) {
         case 'profile':
-          saveProfile(db, c.profile, settings(db).defaults)
+          saveProfile(db, c.profile, { ...settings(db).defaults, ...c.preferences })
           break
         case 'save': {
-          saveProfile(db, c.profile, c.criteria)
+          const { preferences } = searchSettings(db)
+          db.update(profiles)
+            .set({ preferences: { ...c.criteria, ...preferences } })
+            .run()
           const data = { name: c.name, criteria: c.criteria }
           const row = c.id
             ? db.update(searches).set(data).where(eq(searches.id, c.id)).returning().get()
@@ -82,9 +94,12 @@ export function act(db: DB, c: Command): Reply {
             .run()
           break
         }
-        case 'adhoc':
-          saveProfile(db, c.profile, c.criteria)
-          return start(db, [{ name: 'Quick search', profile: c.profile, criteria: c.criteria }])
+        case 'adhoc': {
+          const { profile, preferences } = searchSettings(db)
+          const criteria = { ...c.criteria, ...preferences }
+          db.update(profiles).set({ preferences: criteria }).run()
+          return start(db, [{ name: 'Quick search', profile, criteria }])
+        }
         case 'run': {
           const saved = db
             .select()
@@ -92,10 +107,15 @@ export function act(db: DB, c: Command): Reply {
             .where(c.id ? eq(searches.id, c.id) : undefined)
             .orderBy(searches.id)
             .all()
-          const { profile } = settings(db)
+          const { profile, preferences } = searchSettings(db)
           return start(
             db,
-            saved.map(({ id, ...rest }) => ({ ...rest, profile, searchId: id })),
+            saved.map(({ id, name, criteria }) => ({
+              name,
+              profile,
+              searchId: id,
+              criteria: { ...criteriaSchema.parse(criteria), ...preferences },
+            })),
           )
         }
         case 'repeat': {
@@ -114,13 +134,10 @@ export function act(db: DB, c: Command): Reply {
         case 'cancel':
           cancel(db, c.batch)
           break
-        case 'manual':
-          return manual(db, c)
         case 'review':
           db.update(jobs)
             .set({
               viewed: c.view ? sql`coalesce(${jobs.viewed},${Date.now()})` : undefined,
-              saved: c.saved,
               dismissed: c.dismissed,
               notes: c.notes,
             })

@@ -7,10 +7,10 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: 'bg-primary text-white hover:bg-[#076054]',
+        default: 'bg-ink text-white hover:bg-[#373b46]',
         outline: 'border border-line bg-white hover:bg-muted',
         ghost: 'hover:bg-muted text-secondary',
-        soft: 'bg-accent text-primary hover:bg-[#d5f1e9]',
+        soft: 'bg-accent text-primary hover:bg-[#dce6ff]',
         danger: 'text-red-700 hover:bg-red-50',
       },
       size: { default: 'h-10 px-4', sm: 'h-8 px-2.5 text-[13px]', icon: 'size-9', lg: 'h-11 px-5' },

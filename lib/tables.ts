@@ -1,5 +1,13 @@
 import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
-import type { Criteria, Evidence, Facts, Profile, Snapshot, Status } from './model'
+import type {
+  Criteria,
+  Evidence,
+  Facts,
+  Profile,
+  Snapshot,
+  Status,
+  StoredPreferences,
+} from './model'
 
 const pk = () => integer().primaryKey()
 const ref = (key: string) => integer(key).notNull()
@@ -8,7 +16,7 @@ export const profiles = sqliteTable('profile', {
   id: pk(),
   country: text().notNull(),
   background: text({ mode: 'json' }).$type<Omit<Profile, 'country'>>().notNull(),
-  preferences: text({ mode: 'json' }).$type<Criteria>().notNull(),
+  preferences: text({ mode: 'json' }).$type<StoredPreferences>().notNull(),
 })
 export const searches = sqliteTable('saved_search', {
   id: pk(),
@@ -44,7 +52,6 @@ export const jobs = sqliteTable('job', {
   manualUrl: text('manual_url'),
   discovered: integer('discovered_at'),
   viewed: integer('viewed_at'),
-  saved: flag('saved'),
   dismissed: flag('dismissed'),
   notes: text().notNull().default(''),
 })

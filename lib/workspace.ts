@@ -13,7 +13,7 @@ import {
   sources,
   support,
 } from './tables'
-import { codes } from './model'
+import { codes, criteriaSchema } from './model'
 
 function groupBy<T>(items: T[], key: (item: T) => number) {
   const map = new Map<number, T[]>()
@@ -86,7 +86,12 @@ export function workspace(db: DB) {
     )
     return {
       ...settings(db),
-      searches: db.select().from(searches).orderBy(searches.id).all(),
+      searches: db
+        .select()
+        .from(searches)
+        .orderBy(searches.id)
+        .all()
+        .map((s) => ({ ...s, criteria: criteriaSchema.parse(s.criteria) })),
       runs: db
         .select()
         .from(runs)

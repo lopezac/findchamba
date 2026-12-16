@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach } from 'vitest'
 import { openDatabase, type DB } from '../lib/db'
 import { act } from '../lib/actions'
-import { defaults, emptyProfile, type Code } from '../lib/model'
+import { defaults, emptyPreferences, emptyProfile, type Code } from '../lib/model'
 import { execute } from '../lib/runner'
 
 const cleanup: (() => void)[] = []
@@ -22,7 +22,8 @@ export function temporary(version = 2) {
   return { db, file }
 }
 export const profile = { ...emptyProfile, country: 'Argentina', skills: 'Python', years: 2 }
-export const criteria = { ...defaults, roles: 'Backend' }
+export const preferences = { ...emptyPreferences, roles: 'Backend' }
+export const criteria = defaults
 export const url = 'https://example.org/vacancies/123'
 export const job = {
   id: 1,
@@ -46,6 +47,8 @@ export const gob = {
   },
   links: { public_url: url },
 }
-export const start = (db: DB, sources: Code[] = ['jobicy']) =>
-  act(db, { type: 'adhoc', profile, criteria: { ...criteria, sources } }).batch!
+export const start = (db: DB, sources: Code[] = ['jobicy']) => {
+  act(db, { type: 'profile', profile, preferences })
+  return act(db, { type: 'adhoc', criteria: { ...criteria, sources } }).batch!
+}
 export const run = (db: DB, raw: unknown) => execute(db, start(db), async () => Response.json(raw))

@@ -5,8 +5,11 @@ export const codes = ['himalayas', 'getonboard', 'jobicy'] as const
 export type Code = (typeof codes)[number]
 export const providerId = (code: Code) => codes.indexOf(code) + 1
 export const levels = [
+  'Trainee',
+  'Entry-level',
   'Junior',
   'Mid-level',
+  'Semi-senior',
   'Senior',
   'Lead',
   'Manager',
@@ -44,17 +47,40 @@ export const profileSchema = z.object({
   languages: words,
   years: z.number().min(0, 'Experience cannot be negative').max(100).nullable(),
 })
-export const criteriaSchema = z.object({
+const bound = z.int().min(0).max(100).nullable()
+export const preferencesSchema = z.object({
   roles: required('Target role').refine(
     (v) => split(v).length > 0 && split(v).length <= 5,
     'Enter one to five target roles',
   ),
+  arrangements: z
+    .array(z.enum(arrangements))
+    .max(arrangements.length)
+    .refine((v) => new Set(v).size === v.length),
+  levels: z
+    .array(z.enum(levels))
+    .max(levels.length)
+    .refine((v) => new Set(v).size === v.length),
+  minYears: bound,
+  maxYears: bound,
+})
+export type Preferences = z.infer<typeof preferencesSchema>
+export type Profile = z.infer<typeof profileSchema>
+export function experienceLimit(years: number | null, maxYears: number | null) {
+  return maxYears ?? (years === null ? null : Math.ceil(years))
+}
+export const settingsSchema = z
+  .object({ profile: profileSchema, preferences: preferencesSchema })
+  .refine(
+    ({ profile, preferences }) => {
+      const max = experienceLimit(profile.years, preferences.maxYears)
+      return max === null || (preferences.minYears ?? 0) <= max
+    },
+    { message: 'Maximum years must be at least the minimum.', path: ['preferences', 'maxYears'] },
+  )
+export const criteriaSchema = z.object({
   technologies: words,
   exclude: words,
-  eligible: z.boolean(),
-  experience: z.boolean(),
-  arrangement: z.enum(['Any', ...arrangements]),
-  level: z.enum(['Any', ...levels]),
   days: z.int().min(1).max(3650).nullable(),
   sources: z
     .array(z.enum(codes))
@@ -62,48 +88,82 @@ export const criteriaSchema = z.object({
     .max(3)
     .refine((v) => new Set(v).size === v.length),
 })
-export type Profile = z.infer<typeof profileSchema>
 export type Criteria = z.infer<typeof criteriaSchema>
-export const defaults: Criteria = {
+export const emptyPreferences: Preferences = {
   roles: '',
+  arrangements: [],
+  levels: [],
+  minYears: null,
+  maxYears: null,
+}
+export const defaults: Criteria = {
   technologies: '',
   exclude: '',
-  eligible: true,
-  experience: false,
-  arrangement: 'Any',
-  level: 'Any',
   days: null,
   sources: [...codes],
 }
 export const emptyProfile: Profile = { country: '', skills: '', years: null, languages: '' }
-export type Snapshot = { name: string; profile: Profile; criteria: Criteria }
+// Read both generations of single-choice preferences without rewriting run history.
+type SingleArrangement = { arrangement: 'Any' | (typeof arrangements)[number] }
+type LegacyPreferences = SingleArrangement & {
+  roles: string
+  level: 'Any' | (typeof levels)[number]
+  eligible: boolean
+  experience: boolean
+}
+export type StoredPreferences = Criteria &
+  (Preferences | (Omit<Preferences, 'arrangements'> & SingleArrangement) | LegacyPreferences)
+function selectedArrangements(input: StoredPreferences): Preferences['arrangements'] {
+  if ('arrangements' in input) return input.arrangements
+  return input.arrangement === 'Any' ? [] : [input.arrangement]
+}
+export function readPreferences(input: StoredPreferences): Preferences {
+  const arrangements = selectedArrangements(input)
+  if ('levels' in input) return preferencesSchema.parse({ ...input, arrangements })
+  const { roles, level } = input
+  const selected: Preferences['levels'] =
+    level === 'Any'
+      ? []
+      : level === 'Junior'
+        ? ['Trainee', 'Entry-level', 'Junior']
+        : level === 'Mid-level'
+          ? ['Mid-level', 'Semi-senior']
+          : [level]
+  return { ...emptyPreferences, roles, arrangements, levels: selected }
+}
+export type Snapshot = { name: string; profile: Profile; criteria: StoredPreferences }
+export function runFilters({ profile, criteria }: Snapshot) {
+  if ('level' in criteria)
+    return {
+      ...readPreferences(criteria),
+      eligible: criteria.eligible,
+      maxYears: criteria.experience ? profile.years : null,
+    }
+  return {
+    ...criteria,
+    arrangements: selectedArrangements(criteria),
+    eligible: true,
+    maxYears: experienceLimit(profile.years, criteria.maxYears),
+  }
+}
 export type Saved = { id: number; name: string; criteria: Criteria }
 const notes = z.string().max(20000)
 export const command = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('profile'), profile: profileSchema }),
+  settingsSchema.safeExtend({ type: z.literal('profile') }),
   z.object({
     type: z.literal('save'),
     id: id.optional(),
     name: required('Search name'),
     criteria: criteriaSchema,
-    profile: profileSchema,
   }),
-  z.object({ type: z.literal('adhoc'), criteria: criteriaSchema, profile: profileSchema }),
+  z.object({ type: z.literal('adhoc'), criteria: criteriaSchema }),
   z.object({ type: z.literal('run'), id: id.optional() }),
   z.object({ type: z.literal('repeat'), id, failedOnly: z.boolean() }),
   z.object({ type: z.literal('cancel'), batch: z.uuid() }),
-  z.object({
-    type: z.literal('manual'),
-    title: required('Title'),
-    employer: required('Employer'),
-    url: z.union([link, z.literal('')]),
-    notes,
-  }),
-  z.object({
+  z.strictObject({
     type: z.literal('review'),
     id,
     view: z.boolean().optional(),
-    saved: z.boolean().optional(),
     dismissed: z.boolean().optional(),
     notes: notes.optional(),
   }),

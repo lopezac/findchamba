@@ -1,17 +1,8 @@
-import { useState } from 'react'
-import {
-  ArrowUpRight,
-  Bookmark,
-  BookmarkCheck,
-  CalendarDays,
-  EyeOff,
-  MapPin,
-  RotateCcw,
-  Undo2,
-} from 'lucide-react'
+import { useRef, useState } from 'react'
+import { ArrowUpRight, CalendarDays, EyeOff, X, RotateCcw, Undo2 } from 'lucide-react'
 import { providers, transitions, type Status } from '@/lib/model'
 import type { Job, HistoryRun } from '@/lib/workspace'
-import { Brand, Modal, today, type Send } from './common'
+import { Brand, today, type Send } from './common'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
 
@@ -82,45 +73,120 @@ function Original({ job }: { job: Job }) {
 }
 function Review({ job, send }: { job: Job; send: Send }) {
   return (
-    <div className="flex gap-1">
-      <Button
-        size="icon"
-        variant={job.saved ? 'soft' : 'ghost'}
-        title={job.saved ? 'Unsave job' : 'Save job'}
-        aria-label={job.saved ? 'Unsave job' : 'Save job'}
-        onClick={() => send({ type: 'review', id: job.id, saved: !job.saved })}
-      >
-        {job.saved ? <BookmarkCheck /> : <Bookmark />}
-      </Button>
-      <Button
-        size={job.dismissed ? 'sm' : 'icon'}
-        variant="ghost"
-        aria-label={job.dismissed ? 'Restore' : 'Dismiss'}
-        title={job.dismissed ? 'Restore' : 'Dismiss'}
-        onClick={() => send({ type: 'review', id: job.id, dismissed: !job.dismissed })}
-      >
-        {job.dismissed ? (
-          <>
-            <RotateCcw />
-            Restore
-          </>
-        ) : (
-          <EyeOff />
-        )}
-      </Button>
+    <Button
+      size={job.dismissed ? 'sm' : 'icon'}
+      variant="ghost"
+      aria-label={job.dismissed ? 'Restore' : 'Dismiss'}
+      title={job.dismissed ? 'Restore' : 'Dismiss'}
+      onClick={() => send({ type: 'review', id: job.id, dismissed: !job.dismissed })}
+    >
+      {job.dismissed ? (
+        <>
+          <RotateCcw />
+          Restore
+        </>
+      ) : (
+        <EyeOff />
+      )}
+    </Button>
+  )
+}
+function EmployerMark({ name }: { name?: string | null }) {
+  const initials = name
+    ?.trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((word) => word[0])
+    .join('')
+  return (
+    <span aria-hidden="true" className="employer-mark">
+      {initials || '?'}
+    </span>
+  )
+}
+
+export function JobResults({
+  jobs,
+  group,
+  send,
+  showRun,
+}: {
+  jobs: Job[]
+  group: HistoryRun[]
+  send: Send
+  showRun: (id: number) => void
+}) {
+  // Preview without recording a view until the user selects a row.
+  const [selection, select] = useState<number | null>()
+  const details = useRef<HTMLElement>(null)
+  const lastRow = useRef<HTMLButtonElement>(null)
+  const [previewId] = useState(jobs[0].id)
+  const selected = jobs.find((job) => job.id === selection)
+  const job =
+    selection === null
+      ? undefined
+      : (selected ?? jobs.find((item) => item.id === previewId) ?? jobs[0])
+
+  function close() {
+    select(null)
+    requestAnimationFrame(() => lastRow.current?.focus())
+  }
+
+  return (
+    <div className="job-results" data-open={!!selected}>
+      <div className="panel job-list">
+        {jobs.map((item) => (
+          <JobCard
+            key={item.id}
+            job={item}
+            group={group}
+            active={job?.id === item.id}
+            send={send}
+            showRun={showRun}
+            open={(button) => {
+              lastRow.current = button
+              select(item.id)
+              void send({ type: 'review', id: item.id, view: true })
+              requestAnimationFrame(() => {
+                details.current?.scrollTo(0, 0)
+                details.current?.focus({ preventScroll: true })
+                if (window.matchMedia('(max-width: 767px)').matches)
+                  details.current?.scrollIntoView({ block: 'start' })
+              })
+            }}
+          />
+        ))}
+      </div>
+      {job && (
+        <section
+          className="panel job-details"
+          aria-label="Job details"
+          tabIndex={-1}
+          key={job.id}
+          ref={details}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') close()
+          }}
+        >
+          <JobDetails job={job} group={group} send={send} close={close} />
+        </section>
+      )}
     </div>
   )
 }
-export function JobCard({
+
+function JobCard({
   job,
   group,
+  active,
   open,
   send,
   showRun,
 }: {
   job: Job
   group: HistoryRun[]
-  open: () => void
+  active: boolean
+  open: (button: HTMLButtonElement) => void
   send: Send
   showRun: (id: number) => void
 }) {
@@ -128,69 +194,51 @@ export function JobCard({
   const links = group.length
     ? job.links.filter((l) => l.evidence.some((s) => matching.some((r) => r.id === s.runId)))
     : job.links
-  const { title, employer } = heading(job, links)
+  const { title, employer, facts } = heading(job, links)
   const attempt = job.attempts[0]
   const status = latest(attempt)?.status ?? (attempt || job.title ? 'Untracked' : null)
   const fresh = job.results.some(
     (result) => result.fresh && matching.some((r) => r.id === result.runId),
   )
   return (
-    <article className="panel p-5 space-y-3">
-      <div className="flex items-start gap-2 justify-between">
-        <div>
-          <button className="text-left text-[17px] font-bold hover:text-primary" onClick={open}>
-            {title}
-          </button>
-          <div className="flex flex-wrap items-center gap-2 mt-1">
-            {employer} {fresh && <span className="count">New</span>}
-            {job.viewed && <span className="tag">Viewed</span>}
-            {status && <span className="tag">{status}</span>}
-            {attempt?.followUp && (
-              <span className="tag">
-                <CalendarDays size={13} />
-                Follow up {attempt.followUp}
-              </span>
-            )}
-          </div>
-        </div>
-        <Review job={job} send={send} />
-      </div>
-      {links.map((l) => (
-        <div key={l.id} className="flex items-start flex-wrap gap-2">
-          <Source link={l} />
-          {l.facts && (
-            <p className="flex items-start gap-1 text-xs flex-1 min-w-[175px] pt-1">
-              <MapPin size={14} className="shrink-0" />
-              <span className="line-clamp-2">
-                {locationOf(l)}
-                {l.facts.location.length > 0 &&
-                l.evidence.some(
-                  (s) =>
-                    matching.some((r) => r.id === s.runId) &&
-                    s.evidence?.unknown.includes('Location eligibility'),
-                )
-                  ? ' · Eligibility unknown'
-                  : ''}
-              </span>
-            </p>
+    <article className="job-row" data-active={active}>
+      <EmployerMark name={employer} />
+      <div className="min-w-0">
+        <button className="job-title" aria-pressed={active} onClick={(e) => open(e.currentTarget)}>
+          {title}
+        </button>
+        <p className="mt-1 text-[13px]">
+          {[employer, facts?.arrangement, facts?.location.join(', ')].filter(Boolean).join(' · ')}
+        </p>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2">
+          {links.map((l) => (
+            <Source key={l.id} link={l} />
+          ))}
+          <Original job={job} />
+          {fresh && <span className="count">New</span>}
+          {job.viewed && <span className="tag">Viewed</span>}
+          {status && <span className="tag">{status}</span>}
+          {attempt?.followUp && (
+            <span className="tag">
+              <CalendarDays size={13} />
+              Follow up {attempt.followUp}
+            </span>
           )}
         </div>
-      ))}
-      <Original job={job} />
-      {!job.title && !job.links.some((l) => l.url) && (
-        <p>Unavailable · All source listings expired.</p>
-      )}
-      <div className="flex flex-wrap items-center gap-3 text-[13px]">
-        {matching.length > 1 &&
-          matching.map((r) => (
-            <button className="subtle" key={r.id} onClick={() => showRun(r.id)}>
-              #{r.id} {r.input.name}
-            </button>
-          ))}
-        <button className="link ml-auto" onClick={open}>
-          View details
-        </button>
+        {!job.title && !job.links.some((l) => l.url) && (
+          <p>Unavailable · All source listings expired.</p>
+        )}
+        {matching.length > 1 && (
+          <div className="flex flex-wrap gap-2 mt-2">
+            {matching.map((r) => (
+              <button className="subtle" key={r.id} onClick={() => showRun(r.id)}>
+                #{r.id} {r.input.name}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
+      <Review job={job} send={send} />
     </article>
   )
 }
@@ -314,7 +362,7 @@ function AttemptPanel({ attempt, send }: { attempt: Attempt; send: Send }) {
     </section>
   )
 }
-export function JobDetails({
+function JobDetails({
   job,
   group,
   send,
@@ -325,99 +373,115 @@ export function JobDetails({
   send: Send
   close: () => void
 }) {
-  const { title, employer } = heading(job, job.links)
+  const { title, employer } = heading(
+    job,
+    group.length
+      ? job.links.filter((l) => l.evidence.some((e) => group.some((r) => r.id === e.runId)))
+      : job.links,
+  )
   const [newAttempt, setNew] = useState(false)
   const [saved, setSaved] = useState(false)
   const current = latest(job.attempts[0])
   return (
-    <Modal title="Job details" close={close}>
-      <div className="stack">
-        <div className="flex justify-between gap-2">
-          <div>
-            <h2>{title}</h2>
-            <p>{employer}</p>
-          </div>
+    <div className="stack">
+      <div className="flex items-start gap-3">
+        <EmployerMark name={employer} />
+        <div className="flex-1 min-w-0">
+          <p className="text-[13px] font-medium">{employer}</p>
+          <h2 className="text-[21px] leading-tight">{title}</h2>
+        </div>
+        <div className="md:hidden">
           <Review job={job} send={send} />
         </div>
-        <Original job={job} />
-        {job.links.map((l) => {
-          const evidence = group.length
-            ? l.evidence.filter((s) => group.some((r) => r.id === s.runId))
-            : l.evidence.slice(0, 1)
-          return (
-            <div className="rounded-lg p-4 bg-muted space-y-2" key={l.id}>
-              <Source link={l} />
-              {l.facts && (
-                <>
+        <Button variant="ghost" size="icon" aria-label="Close" onClick={close}>
+          <X />
+        </Button>
+      </div>
+      <Original job={job} />
+      {job.links.map((l) => {
+        const evidence = group.length
+          ? l.evidence.filter((s) => group.some((r) => r.id === s.runId))
+          : l.evidence.slice(0, 1)
+        return (
+          <div className="rounded-lg p-4 bg-muted space-y-2" key={l.id}>
+            <Source link={l} />
+            {l.facts && (
+              <>
+                {(l.facts.title !== title || l.facts.employer !== employer) && (
                   <div>
                     {l.facts.title} · {l.facts.employer}
                   </div>
-                  <p>{locationOf(l)}</p>
-                  <p>{l.facts.terms}</p>
-                  <small>
-                    {l.facts.posted
-                      ? (l.code === 'himalayas' ? 'Updated ' : 'Listed ') +
-                        new Date(l.facts.posted).toLocaleDateString() +
-                        ' · '
-                      : ''}
-                    Last checked {new Date(l.seen).toLocaleString()}
-                  </small>
-                  {evidence.map(
-                    ({ evidence: e, runId }) =>
-                      e && (
-                        <div
-                          key={runId}
-                          className="mt-3 border-t border-line pt-3 space-y-1 text-[13px]"
-                        >
-                          <b>FindChamba match · Run #{runId}</b>
-                          <p>{e.reasons.join(' · ')}</p>
-                          {!!e.gaps.length && <div>Skill gaps: {e.gaps.join(', ')}</div>}
-                          {!!e.unknown.length && <p>Unknown: {e.unknown.join(', ')}</p>}
-                        </div>
-                      ),
-                  )}
-                </>
-              )}
-            </div>
+                )}
+                <p>
+                  {locationOf(l)}
+                  {l.facts.location.length > 0 &&
+                    evidence.some((s) => s.evidence?.unknown.includes('Location eligibility')) &&
+                    ' · Eligibility unknown'}
+                </p>
+                <p>{l.facts.terms}</p>
+                <small>
+                  {l.facts.posted
+                    ? (l.code === 'himalayas' ? 'Updated ' : 'Listed ') +
+                      new Date(l.facts.posted).toLocaleDateString() +
+                      ' · '
+                    : ''}
+                  Last checked {new Date(l.seen).toLocaleString()}
+                </small>
+                {evidence.map(
+                  ({ evidence: e, runId }) =>
+                    e && (
+                      <div
+                        key={runId}
+                        className="mt-3 border-t border-line pt-3 space-y-1 text-[13px]"
+                      >
+                        <b>FindChamba match · Run #{runId}</b>
+                        <p>{e.reasons.join(' · ')}</p>
+                        {!!e.gaps.length && <div>Skill gaps: {e.gaps.join(', ')}</div>}
+                        {!!e.unknown.length && <p>Unknown: {e.unknown.join(', ')}</p>}
+                      </div>
+                    ),
+                )}
+              </>
+            )}
+          </div>
+        )
+      })}
+      <form
+        className="grid gap-2"
+        onSubmit={async (e) => {
+          e.preventDefault()
+          if (
+            await send({
+              type: 'review',
+              id: job.id,
+              notes: String(new FormData(e.currentTarget).get('notes')),
+            })
           )
-        })}
-        <form
-          className="grid gap-2"
-          onSubmit={async (e) => {
-            e.preventDefault()
-            if (
-              await send({
-                type: 'review',
-                id: job.id,
-                notes: String(new FormData(e.currentTarget).get('notes')),
-              })
-            )
-              setSaved(true)
-          }}
-        >
-          <label>
-            Personal notes
-            <textarea name="notes" defaultValue={job.notes} onChange={() => setSaved(false)} />
-          </label>
-          <Button type="submit" variant="outline">
-            {saved ? 'Notes saved' : 'Save notes'}
-          </Button>
-        </form>
-        <hr />
-        <h2>Application</h2>
-        <p>Record what happened outside FindChamba. No application will be sent.</p>
-        {!job.attempts.length || newAttempt ? (
-          <ChangeStatus job={job.id} send={send} done={() => setNew(false)} />
-        ) : null}
-        {current && !transitions[current.status].length && (
-          <Button variant="outline" onClick={() => setNew(!newAttempt)}>
-            {newAttempt ? 'Cancel new attempt' : 'New attempt'}
-          </Button>
-        )}
-        {job.attempts.map((a) => (
-          <AttemptPanel key={a.id} attempt={a} send={send} />
-        ))}
-      </div>
-    </Modal>
+            setSaved(true)
+        }}
+      >
+        <label>
+          Personal notes
+          <textarea name="notes" defaultValue={job.notes} onChange={() => setSaved(false)} />
+        </label>
+        <Button type="submit" variant="outline">
+          {saved ? 'Notes saved' : 'Save notes'}
+        </Button>
+      </form>
+      <hr />
+      <h2>Application</h2>
+      <p>Record what happened outside FindChamba. No application will be sent.</p>
+      {!job.attempts.length || newAttempt ? (
+        <ChangeStatus job={job.id} send={send} done={() => setNew(false)} />
+      ) : null}
+      {current && !transitions[current.status].length && (
+        <Button variant="outline" onClick={() => setNew(!newAttempt)}>
+          {newAttempt ? 'Cancel new attempt' : 'New attempt'}
+        </Button>
+      )}
+      {job.attempts.map((a) => (
+        <AttemptPanel key={a.id} attempt={a} send={send} />
+      ))}
+    </div>
   )
 }
