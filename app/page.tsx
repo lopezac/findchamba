@@ -9,6 +9,7 @@ import {
   EyeOff,
   History,
   Search,
+  SearchX,
   Settings,
   X,
 } from 'lucide-react'
@@ -22,6 +23,7 @@ import { JobResults } from '@/components/job'
 import { Landscape } from '@/components/landscape'
 import { Settings as SettingsDialog } from '@/components/preferences'
 import { Progress, RunSummary } from '@/components/progress'
+import { Unmatched } from '@/components/unmatched'
 
 const nav = {
   Discover: Compass,
@@ -70,6 +72,7 @@ export default function Home() {
   const [data, setData] = useState<Workspace>()
   const [section, setSection] = useState<Section>('Discover')
   const [showDismissed, setShowDismissed] = useState(false)
+  const [showUnmatched, setShowUnmatched] = useState(false)
   const [newOnly, setNewOnly] = useState(false)
   const [selected, select] = useState<Selection>(null)
   const [preferencesOpen, setPreferencesOpen] = useState(false)
@@ -119,6 +122,7 @@ export default function Home() {
   function showResults(selection: Selection) {
     select(selection)
     setShowDismissed(false)
+    setShowUnmatched(false)
     setSection('Discover')
     window.scrollTo(0, 0)
   }
@@ -182,16 +186,20 @@ export default function Home() {
   )
   const { fresh, known, dismissed } = discoverJobs(data.jobs, group)
   const total = fresh.length + known.length
-  const showingResults = discover && !showDismissed
+  const unmatched = group.reduce((n, run) => n + run.unmatched, 0)
+  const reviewing = showDismissed || showUnmatched
+  const showingResults = discover && !reviewing
   const welcome = showingResults && !group.length
   const resultsKey = showingResults ? group.map((run) => run.id).join(',') : section
   const visible = !discover
     ? data.jobs.filter((job) => job.attempts.length || job.title)
-    : showDismissed
-      ? dismissed
-      : newOnly
-        ? fresh
-        : [...fresh, ...known]
+    : showUnmatched
+      ? []
+      : showDismissed
+        ? dismissed
+        : newOnly
+          ? fresh
+          : [...fresh, ...known]
 
   function emptyState() {
     if (!discover) return ['No applications yet', 'Open a job in Discover and mark it Applied.']
@@ -291,13 +299,24 @@ export default function Home() {
               {discover && (
                 <>
                   <div className="results-bar">
-                    {showDismissed ? (
+                    {reviewing ? (
                       <>
-                        <Button variant="ghost" size="sm" onClick={() => setShowDismissed(false)}>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => {
+                            setShowDismissed(false)
+                            setShowUnmatched(false)
+                          }}
+                        >
                           <ArrowLeft />
                           Back to results
                         </Button>
-                        <h2>Not interested ({dismissed.length})</h2>
+                        <h2>
+                          {showUnmatched
+                            ? `Not matched (${unmatched})`
+                            : `Not interested (${dismissed.length})`}
+                        </h2>
                       </>
                     ) : (
                       <>
@@ -321,6 +340,16 @@ export default function Home() {
                                 />
                                 New jobs only
                               </label>
+                            )}
+                            {unmatched > 0 && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => setShowUnmatched(true)}
+                              >
+                                <SearchX />
+                                Not matched ({unmatched})
+                              </Button>
                             )}
                             {dismissed.length > 0 && (
                               <Button
@@ -348,7 +377,14 @@ export default function Home() {
                   showRun={showRun}
                 />
               )}
-              {!visible.length && (
+              {discover && showUnmatched && (
+                <Unmatched
+                  key={group.map((run) => run.id).join(',')}
+                  runs={group.map((run) => run.id)}
+                  send={send}
+                />
+              )}
+              {!visible.length && !(discover && showUnmatched) && (
                 <div className={welcome ? 'panel empty welcome' : 'panel empty'}>
                   {welcome ? <Landscape /> : <Search className="text-primary" size={30} />}
                   <h2>{title}</h2>

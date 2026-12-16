@@ -281,6 +281,8 @@ export const command = z.discriminatedUnion('type', [
     date: z.iso.date(),
     status: z.enum(['Applied', 'Interview', 'Offer', 'Rejected', 'Withdrawn']),
   }),
+  // Applied to a posting that did not match, from Not matched.
+  z.object({ type: z.literal('track'), posting: id, key: z.uuid(), date: z.iso.date() }),
   z.object({ type: z.literal('undo'), id }),
   z.object({ type: z.literal('details'), id, followUp: z.iso.date().nullable() }),
 ])
@@ -303,4 +305,22 @@ export type Posting = Facts & {
   tags?: string[]
 }
 export type Evidence = { reasons: string[]; gaps: string[]; unknown: string[] }
+/** Everything a source returned for a posting besides its link, title and employer. */
+export type PostingDetails = Omit<Posting, 'url' | 'title' | 'employer'>
+// Why a scanned posting is not in the results: the first filter it failed, in checking order.
+export const misses = {
+  closed: 'Closed',
+  role: 'Title',
+  excluded: 'Excluded words',
+  location: 'Location',
+  arrangement: 'Work arrangement',
+  seniority: 'Seniority',
+  age: 'Posting age',
+  experience: 'Experience',
+  technology: 'Technologies',
+} as const
+export type Miss = keyof typeof misses
+export type Outcome = 'matched' | Miss
+export const missCodes = Object.keys(misses) as Miss[]
+export type Rejection = { miss: Miss; detail: string }
 export class InputError extends Error {}

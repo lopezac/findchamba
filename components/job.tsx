@@ -51,7 +51,7 @@ function heading(job: Job, links: Link[]) {
     facts,
   }
 }
-function locationSummary(locations: string[]) {
+export function locationSummary(locations: string[]) {
   return locations.length > 2 ? `${locations.length} locations` : locations.join(', ')
 }
 
@@ -109,7 +109,7 @@ function Review({ job, send }: { job: Job; send: Send }) {
     </Button>
   )
 }
-function EmployerMark({ name }: { name?: string | null }) {
+export function EmployerMark({ name }: { name?: string | null }) {
   const initials = name
     ?.trim()
     .split(/\s+/)

@@ -1,5 +1,14 @@
 import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
-import type { Evidence, Facts, Profile, Snapshot, Status, StoredPreferences } from './model'
+import type {
+  Evidence,
+  Facts,
+  Outcome,
+  PostingDetails,
+  Profile,
+  Snapshot,
+  Status,
+  StoredPreferences,
+} from './model'
 
 const pk = () => integer().primaryKey()
 const ref = (key: string) => integer(key).notNull()
@@ -46,8 +55,6 @@ export const listings = sqliteTable('listing', {
   url: text('original_url'),
   facts: text({ mode: 'json' }).$type<Facts>(),
   seen: ref('last_seen_at'),
-  expires: ref('expires_at'),
-  availability: text().notNull(),
 })
 export const results = sqliteTable('result', {
   runId: ref('run_id'),
@@ -60,7 +67,24 @@ export const support = sqliteTable('result_listing', {
   listingId: ref('listing_id'),
   providerId: ref('provider_id'),
   evidence: text({ mode: 'json' }).$type<Evidence>(),
-  evidenceUntil: ref('evidence_until'),
+})
+// Every scanned posting, once per source, and each search's outcome for it.
+export const postings = sqliteTable('posting', {
+  id: pk(),
+  providerId: ref('provider_id'),
+  key: text('source_key').notNull(),
+  url: text().notNull(),
+  title: text().notNull(),
+  employer: text().notNull(),
+  details: text({ mode: 'json' }).$type<PostingDetails>().notNull(),
+  firstSeen: ref('first_seen_at'),
+  lastSeen: ref('last_seen_at'),
+})
+export const observations = sqliteTable('observation', {
+  runId: ref('run_id'),
+  postingId: ref('posting_id'),
+  outcome: text().$type<Outcome>().notNull(),
+  detail: text(),
 })
 export const attempts = sqliteTable('application', {
   id: pk(),

@@ -19,8 +19,6 @@ export type Adapter = {
   interval: number
   /** Longest reuse of a fetched page by later searches. */
   reuse: number
-  /** Longest local copy of listing details. */
-  retention: number
   /** Most pages per query. */
   pages: number
 }

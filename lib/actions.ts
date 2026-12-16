@@ -1,5 +1,6 @@
 import { and, eq, isNull, sql } from 'drizzle-orm'
 import type { DB } from './db'
+import { promote } from './catalog'
 import { companyLinks } from './companies'
 import {
   activeSources,
@@ -77,6 +78,39 @@ export function cancel(db: DB, batch: string) {
     })
     .immediate()
 }
+type Event = Omit<Extract<Command, { type: 'event' }>, 'type'>
+function record(db: DB, c: Event) {
+  const prior = db.select().from(events).where(eq(events.key, c.key)).get()
+  if (prior) {
+    if (
+      prior.status !== c.status ||
+      prior.date !== c.date ||
+      prior.origin !== 'web' ||
+      (c.attempt && prior.attempt !== c.attempt)
+    )
+      throw new InputError('Action key already used')
+    requireRow(
+      db
+        .select()
+        .from(attempts)
+        .where(and(eq(attempts.id, prior.attempt), eq(attempts.jobId, c.job)))
+        .get(),
+    )
+    return
+  }
+  const attempt = c.attempt
+    ? requireRow(
+        db
+          .select()
+          .from(attempts)
+          .where(and(eq(attempts.id, c.attempt), eq(attempts.jobId, c.job)))
+          .get(),
+      )
+    : db.insert(attempts).values({ jobId: c.job, key: c.key }).returning().get()
+  db.insert(events)
+    .values({ attempt: attempt.id, status: c.status, date: c.date, key: c.key, origin: 'web' })
+    .run()
+}
 export type Reply = { batch?: string }
 export function act(db: DB, c: Command): Reply {
   return db.$client
@@ -124,43 +158,15 @@ export function act(db: DB, c: Command): Reply {
             .where(eq(jobs.id, c.id))
             .run()
           break
-        case 'event': {
-          const prior = db.select().from(events).where(eq(events.key, c.key)).get()
-          if (prior) {
-            if (
-              prior.status !== c.status ||
-              prior.date !== c.date ||
-              prior.origin !== 'web' ||
-              (c.attempt && prior.attempt !== c.attempt)
-            )
-              throw new InputError('Action key already used')
-            requireRow(
-              db
-                .select()
-                .from(attempts)
-                .where(and(eq(attempts.id, prior.attempt), eq(attempts.jobId, c.job)))
-                .get(),
-            )
-            break
-          }
-          const attempt = c.attempt
-            ? requireRow(
-                db
-                  .select()
-                  .from(attempts)
-                  .where(and(eq(attempts.id, c.attempt), eq(attempts.jobId, c.job)))
-                  .get(),
-              )
-            : db.insert(attempts).values({ jobId: c.job, key: c.key }).returning().get()
-          db.insert(events)
-            .values({
-              attempt: attempt.id,
-              status: c.status,
-              date: c.date,
-              key: c.key,
-              origin: 'web',
-            })
-            .run()
+        case 'event':
+          record(db, c)
+          break
+        case 'track': {
+          const job = promote(db, c.posting)
+          const replay = db.select().from(events).where(eq(events.key, c.key)).get()
+          if (!replay && db.select().from(attempts).where(eq(attempts.jobId, job)).get())
+            throw new InputError('This job is already in Applications')
+          record(db, { job, key: c.key, date: c.date, status: 'Applied' })
           break
         }
         case 'undo':

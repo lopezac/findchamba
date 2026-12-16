@@ -40,7 +40,6 @@ export function workspace(db: DB) {
           code: codes[l.providerId - 1],
           facts: l.facts,
           seen: l.seen,
-          expires: l.expires,
           jobId: l.jobId,
           evidence: evidence(l.id),
         })),
@@ -74,6 +73,14 @@ export function workspace(db: DB) {
         .all() as { run_id: number; provider_id: number; matched: number; fresh: number }[],
       (s) => s.run_id,
     )
+    const unmatched = new Map(
+      db.$client
+        .prepare(
+          "SELECT run_id, count(*) FROM observation WHERE outcome<>'matched' GROUP BY run_id",
+        )
+        .raw()
+        .all() as [number, number][],
+    )
     return {
       ...settings(db),
       runs: db
@@ -85,6 +92,7 @@ export function workspace(db: DB) {
           ...r,
           matched: forRun(r.id).length,
           fresh: forRun(r.id).filter((v) => v.fresh).length,
+          unmatched: unmatched.get(r.id) ?? 0,
           sources: byRun(r.id).map((s) => {
             const count = counts(r.id).find((v) => v.provider_id === s.providerId)
             return {

@@ -139,21 +139,15 @@ it('limits pagination and keeps a successful empty source separate from failures
     sources: [{ error: 'Request timed out' }, { status: 'completed' }, { status: 'completed' }],
   })
 })
-it('keeps matching evidence and history when one listing expires and purges restricted copies', async () => {
+it('keeps links, facts and explanations from every source after the request cache expires', async () => {
   const { db } = temporary()
   await execute(db, start(db, ['jobicy', 'getonboard']), async (input) =>
     Response.json(String(input).includes('jobicy') ? { jobs: [job] } : { data: [gob] }),
   )
   act(db, { type: 'review', id: 1, view: true, dismissed: true })
-  expire(db, Date.now() + 25 * hour)
-  const [first, second] = workspace(db).jobs[0].links
-  expect(first).toMatchObject({ url: null, facts: null, evidence: [{ evidence: null }] })
-  expect(second.url).toBe(url)
-  expire(db, Date.now() + 31 * 24 * hour)
-  expect(workspace(db).jobs[0]).toMatchObject({
-    dismissed: true,
-    links: [{ facts: null }, { facts: null }],
-  })
+  expire(db, Date.now() + 400 * 24 * hour)
+  const kept = { url, facts: { title: job.jobTitle }, evidence: [{ evidence: { gaps: [] } }] }
+  expect(workspace(db).jobs[0]).toMatchObject({ dismissed: true, links: [kept, kept] })
   expect(db.$client.prepare('SELECT count(*) FROM page_cache').pluck().get()).toBe(0)
 })
 it('rejects manual entries, bookmarks, notes and new Pending attempts', () => {
@@ -217,7 +211,7 @@ it('keeps independent forks of generic board URLs separate', async () => {
   })
   expect(workspace(db).jobs).toHaveLength(2)
 })
-it('does not extend historical evidence past the original retention window on refresh', async () => {
+it('keeps the explanation of every run when a later search refreshes the listing', async () => {
   const { db } = temporary()
   const first = Date.now()
   vi.useFakeTimers({ toFake: ['Date'] })
@@ -228,10 +222,11 @@ it('does not extend historical evidence past the original retention window on re
     await search()
     vi.setSystemTime(first + 2 * hour)
     await search()
-    vi.setSystemTime(first + 25 * hour)
+    vi.setSystemTime(first + 400 * 24 * hour)
+    expire(db)
     const link = workspace(db).jobs[0].links[0]
-    expect(link.url).toBe(url)
-    expect(link.evidence.map((s) => !!s.evidence)).toEqual([true, false])
+    expect(link).toMatchObject({ url, seen: first + 2 * hour })
+    expect(link.evidence.map((s) => !!s.evidence)).toEqual([true, true])
   } finally {
     vi.useRealTimers()
   }

@@ -1,7 +1,6 @@
 import { z } from 'zod'
 import { link, split, type Posting } from '../model'
 import {
-  day,
   date,
   description,
   epoch,
@@ -103,7 +102,6 @@ export const boards: Record<BoardCode, Adapter> = {
   himalayas: {
     interval: 1300,
     reuse: hour,
-    retention: 24 * hour,
     pages: 3,
     queries: keywords,
     url(q, page) {
@@ -141,7 +139,6 @@ export const boards: Record<BoardCode, Adapter> = {
   getonboard: {
     interval: 500,
     reuse: hour,
-    retention: 24 * hour,
     pages: 3,
     queries: keywords,
     url(query, page) {
@@ -202,7 +199,6 @@ export const boards: Record<BoardCode, Adapter> = {
   jobicy: {
     interval: 1000,
     reuse: hour,
-    retention: 30 * day,
     pages: 3,
     queries: () => [''],
     url(_, cursor) {
@@ -239,7 +235,6 @@ export const boards: Record<BoardCode, Adapter> = {
     // Remotive advises at most four requests a day and blocks more than two a minute.
     interval: 30000,
     reuse: 6 * hour,
-    retention: 7 * day,
     pages: 1,
     queries: () => [''],
     url: () => new URL('https://remotive.com/api/remote-jobs'),
@@ -264,7 +259,6 @@ export const boards: Record<BoardCode, Adapter> = {
   remoteok: {
     interval: 2000,
     reuse: hour,
-    retention: 7 * day,
     pages: 1,
     queries: () => [''],
     url: () => new URL('https://remoteok.com/api'),

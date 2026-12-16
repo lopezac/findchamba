@@ -9,6 +9,7 @@ import {
   hiringRoomJob,
   hiringRoomLink,
   hiringRoomPage,
+  inputOf,
   profile,
   search,
   start,
@@ -165,6 +166,13 @@ describe('HiringRoom career pages', () => {
     expect(fetcher).toHaveBeenCalledTimes(1)
     const cache = db.$client.prepare('SELECT page FROM page_cache').pluck().get()
     expect(cache).not.toMatch(/private page markup|Expired Backend|Chelsea Labs/)
+    const kept = db.$client.prepare(
+      'SELECT p.title, o.outcome FROM observation o JOIN posting p ON p.id=o.posting_id WHERE o.run_id=1',
+    )
+    expect(kept.all()).toEqual([
+      { title: hiringRoomJob.title, outcome: 'matched' },
+      { title: 'Expired Backend', outcome: 'closed' },
+    ])
   })
 
   it.each([true, false])(
@@ -177,7 +185,7 @@ describe('HiringRoom career pages', () => {
         type: 'adhoc',
         criteria: { ...search, sources },
       })
-      const input = workspace(db).runs[0].input
+      const input = inputOf(db)
       db.$client.close()
       const upgraded = openDatabase(file)
       try {

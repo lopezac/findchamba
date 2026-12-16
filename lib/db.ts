@@ -11,6 +11,7 @@ export const migrations = [
   '004-sources.sql',
   '005-career-defaults.sql',
   '006-hiringroom.sql',
+  '007-keep-postings.sql',
 ]
 export function openDatabase(path: string, target = migrations.length) {
   if (!isAbsolute(path)) throw new Error('Use an absolute database path')
@@ -33,27 +34,9 @@ export function openDatabase(path: string, target = migrations.length) {
 }
 export type DB = ReturnType<typeof openDatabase>
 
+// Only the request cache expires. Postings, links, facts and explanations stay.
 export function expire(db: DB, now = Date.now()) {
-  db.$client
-    .transaction(() => {
-      db.$client.prepare('DELETE FROM page_cache WHERE expires_at<=?').run(now)
-      db.$client
-        .prepare(
-          'UPDATE result_listing SET evidence=NULL WHERE evidence IS NOT NULL AND evidence_until<=?',
-        )
-        .run(now)
-      db.$client
-        .prepare(
-          "UPDATE result_listing SET evidence=NULL WHERE listing_id IN (SELECT id FROM listing WHERE availability='active' AND expires_at<=?)",
-        )
-        .run(now)
-      db.$client
-        .prepare(
-          "UPDATE listing SET availability='expired', facts=NULL, original_url=NULL WHERE availability='active' AND expires_at<=?",
-        )
-        .run(now)
-    })
-    .immediate()
+  db.$client.prepare('DELETE FROM page_cache WHERE expires_at<=?').run(now)
 }
 
 const local = globalThis as typeof globalThis & { findchamba?: DB }

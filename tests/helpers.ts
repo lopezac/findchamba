@@ -169,4 +169,12 @@ export const start = (
     catalog?.mockRestore()
   }
 }
+/** The saved inputs of a run, read without the current workspace for older schemas. */
+export const inputOf = (db: DB, id = 1) =>
+  JSON.parse(
+    db.$client
+      .prepare('SELECT input_snapshot FROM search_run WHERE id=?')
+      .pluck()
+      .get(id) as string,
+  )
 export const run = (db: DB, raw: unknown) => execute(db, start(db), async () => Response.json(raw))

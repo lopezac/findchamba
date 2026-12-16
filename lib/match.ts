@@ -2,7 +2,9 @@ import {
   type Posting,
   type Snapshot,
   type Evidence,
+  type Miss,
   type Preferences,
+  type Rejection,
   isBlocked,
   roleSpelling,
   runFilters,
@@ -159,34 +161,42 @@ function contains(text: string, word: string) {
   return new RegExp('(?<![\\p{L}\\d])' + escaped + '(?![\\p{L}\\d])', 'iu').test(text)
 }
 
-export function match(p: Posting, input: Snapshot, at: number): Evidence | null {
-  // Unmatched postings are never recorded, so blocked employers never enter the database.
+const reject = (miss: Miss, detail: string): Rejection => ({ miss, detail })
+/** The match evidence, or the first filter the posting fails. Blocked employers give null. */
+export function assess(p: Posting, input: Snapshot, at: number): Evidence | Rejection | null {
+  // Blocked employers are never recorded, matched or not.
   if (isBlocked(p.employer)) return null
   const { profile, criteria: c } = input
   const filters = runFilters(input)
   const title = roleSpelling(normalized(p.title), '')
-  const role = split(c.roles).find((r) => title.includes(roleSpelling(normalized(r), '')))
-  if (!role) return null
+  const roles = split(c.roles)
+  const role = roles.find((r) => title.includes(roleSpelling(normalized(r), '')))
+  if (!role) return reject('role', 'Title has none of ' + roles.join(', '))
   const text = [p.title, p.description, ...(p.tags ?? [])].join(' ')
-  if (split(c.exclude).some((word) => contains(text + ' ' + p.employer, word))) return null
+  const excluded = split(c.exclude).find((word) => contains(text + ' ' + p.employer, word))
+  if (excluded) return reject('excluded', 'Mentions ' + excluded)
   const reasons = ['Title matches “' + role + '”']
   const unknown: string[] = []
   const eligible = eligibility(profile.country, p.location, p.offsets)
-  if (filters.eligible && eligible === false) return null
+  if (filters.eligible && eligible === false)
+    return reject('location', 'Not open to ' + profile.country)
   if (eligible === null) unknown.push('Location eligibility')
   else reasons.push((eligible ? 'Eligible in ' : 'Restricted in ') + profile.country)
   if (!p.arrangement) unknown.push('Work arrangement')
-  else if (filters.arrangements.length && !filters.arrangements.includes(p.arrangement)) return null
+  else if (filters.arrangements.length && !filters.arrangements.includes(p.arrangement))
+    return reject('arrangement', p.arrangement)
   else reasons.push(p.arrangement)
   const provided = seniority(p.seniority ?? [])
   const levels = provided.length ? provided : seniority([p.title])
   if (!levels.length) unknown.push('Seniority')
-  else if (filters.levels.length && !levels.some((v) => filters.levels.includes(v))) return null
+  else if (filters.levels.length && !levels.some((v) => filters.levels.includes(v)))
+    return reject('seniority', levels.join(' / '))
   else reasons.push(levels.join(' / '))
   if (!p.posted) unknown.push('Posting date')
   else {
     const days = Math.max(0, (at - p.posted) / 86400000)
-    if (c.days !== null && days > c.days) return null
+    if (c.days !== null && days > c.days)
+      return reject('age', Math.floor(days * 10) / 10 + ' days old at search')
     reasons.push(Math.floor(days) + ' days old at search')
   }
   const minimum = requiredYears(p.description)
@@ -196,14 +206,18 @@ export function match(p: Posting, input: Snapshot, at: number): Evidence | null 
       minimum < (filters.minYears ?? 0) ||
       (filters.maxYears !== null && minimum > filters.maxYears)
     )
-      return null
+      return reject(
+        'experience',
+        minimum ? 'Requires ' + minimum + '+ years' : 'Requires no experience',
+      )
     reasons.push('Experience: ' + minimum + '+ years')
   }
   // A retry keeps the technology filter of runs from before it was removed.
   const requested = split(c.technologies ?? '')
   const found = requested.filter((skill) => contains(text, skill))
   if (requested.length && !found.length) {
-    if (p.tags?.length || p.description.trim()) return null
+    if (p.tags?.length || p.description.trim())
+      return reject('technology', 'None of ' + requested.join(', '))
     unknown.push('Technologies')
   }
   const existing = split(profile.skills)
@@ -216,4 +230,11 @@ export function match(p: Posting, input: Snapshot, at: number): Evidence | null 
     (skill) => !existing.some((have) => normalized(have) === normalized(skill)),
   )
   return { reasons, unknown, gaps }
+}
+export const isMatch = (result: Evidence | Rejection | null): result is Evidence =>
+  !!result && 'reasons' in result
+/** The match evidence, or null when the posting fails a filter. */
+export function match(p: Posting, input: Snapshot, at: number): Evidence | null {
+  const result = assess(p, input, at)
+  return isMatch(result) ? result : null
 }

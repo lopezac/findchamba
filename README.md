@@ -52,12 +52,13 @@ FindChamba keeps no copy of the CV. The server saves the ChatGPT sign-in in an u
 3. Select a job to review its details alongside the results. Expand the location count in the details panel to see the full list. On narrow screens, use **Close** to return to the list. The initial desktop preview leaves the job unviewed until you select it. When several boards advertise the same verified vacancy, it appears once with its source links.
 4. Discover shows new jobs first, followed by known jobs from the same search. Check **New jobs only** above the results to hide known jobs without running another search. This filter resets when you leave Discover or reload the page.
 5. **History** keeps earlier runs, including unopened results. Once you set a job aside, **Not interested** above the results lets you review and restore jobs from any search. Select **Back to results** to return to the current search.
+6. **Not matched** above the results lists the postings the search scanned that failed a filter, with the first filter each one failed. It starts with near misses, whose title matched a target role. Filter by reason, search titles and employers, and open the original posting. If a filter got it wrong and you apply, select **Applied** to add the posting to **Applications**. Searches run before this version have no list.
 
 A job is **new** the first time it appears in your results. Later searches count it as known even if you never opened it.
 
 Only explicit searches contact job boards. FindChamba uses bounded pages and caches eligible responses for up to one hour. Search coverage depends on each public feed. Only reliable shared vacancy links allow cross-board merging. Similar titles alone stay separate. See [provider access and limits](lib/providers/README.md).
 
-If a source fails, **Retry failed** starts a separate run with the original inputs and failed sources. Wait until any displayed retry time. Cancelling keeps results already committed. Listing content can expire while discovery history and application events remain local.
+If a source fails, **Retry failed** starts a separate run with the original inputs and failed sources. Wait until any displayed retry time. Cancelling keeps results already committed. FindChamba keeps every scanned posting, link, match explanation and application event locally without expiry.
 
 ## Optional application tracking
 

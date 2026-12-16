@@ -431,7 +431,7 @@ test('application from Discover, corrections, follow-up and a second attempt ent
   await expect(page.getByText('Offer · Attempt #1')).toBeVisible()
   await expect(page.getByLabel('Follow-up date').last()).toHaveValue('2027-05-15')
 })
-test('ad hoc search, web submission, agent rejection, then web correction after expiry', async ({
+test('ad hoc search, web submission, agent rejection, then web correction with the link kept', async ({
   page,
 }) => {
   const { click, fill } = controls(page)
@@ -447,13 +447,16 @@ test('ad hoc search, web submission, agent rejection, then web correction after 
   db.exec(`PRAGMA foreign_keys=ON; BEGIN IMMEDIATE;
  INSERT INTO application_event(application_id,action_key,occurred_on,status,origin)
  SELECT id,'fixture-rejection','2026-01-02','Rejected','agent' FROM application_state WHERE status='Applied';
- UPDATE listing SET expires_at=0;
  COMMIT;`)
   db.close()
   await page.reload()
   await click('Applications')
-  await expect(page.getByText(/All source listings expired/)).toBeVisible()
-  await click('Unavailable opportunity #1')
+  await expect(page.getByText(/All source listings expired/)).toHaveCount(0)
+  await click('Backend Engineer')
+  await expect(page.getByLabel('Job details').getByRole('link').first()).toHaveAttribute(
+    'href',
+    /^https:/,
+  )
   await expect(page.getByText('2026-01-02 · Rejected · agent')).toBeVisible()
   await click('Undo')
   await expect(page.getByText('Corrected by web')).toBeVisible()
@@ -825,4 +828,38 @@ test('search filters stay in Discover, persist with each search and reset keeps 
   await click('Search jobs')
   await expect(page.getByText('#2 Quick search')).toBeVisible()
   await expect(page.getByText('No matches')).toBeVisible()
+})
+
+test('Not matched lists near misses by reason and adds one to Applications', async ({ page }) => {
+  const { click, fill } = controls(page)
+  await page.goto('/')
+  await configureJobBoards(page, 'Software Engineer')
+  const filters = page.getByRole('region', { name: 'Filters' })
+  await filters.locator('summary', { hasText: 'Seniority' }).click()
+  await filters.getByLabel('Junior', { exact: true }).check()
+  await click('Search jobs')
+  await expect(completed(page)).toBeVisible()
+  await expect(page.getByText('No matches')).toBeVisible()
+  // Seven Mid-level Himalayas jobs fail the seniority filter. Two other titles miss the role.
+  await click('Not matched (9)')
+  await expect(page.getByRole('heading', { name: 'Not matched (9)' })).toBeVisible()
+  const rows = page.getByRole('article')
+  const near = page.getByRole('button', { name: 'Near misses (7)' })
+  await expect(near).toHaveAttribute('aria-pressed', 'true')
+  await expect(rows).toHaveCount(7)
+  await click('Title (2)')
+  await expect(rows).toHaveCount(2)
+  await expect(rows.first()).toContainText('Title has none of Software Engineer')
+  await click('All (9)')
+  await fill('Search titles and employers', 'Beacon')
+  await expect(rows).toHaveCount(1)
+  await expect(rows).toContainText('Senior Software Engineer')
+  await expect(rows).toContainText('Mid-level')
+  await rows.getByRole('button', { name: 'Applied' }).click()
+  await fill('Applied on', '2026-12-16')
+  await click('Save')
+  await expect(rows.getByText('In Applications')).toBeVisible()
+  await click('Applications')
+  await click('Senior Software Engineer')
+  await expect(page.getByText('Applied · Attempt #1')).toBeVisible()
 })

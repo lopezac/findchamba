@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto'
 import { and, eq, isNull, sql } from 'drizzle-orm'
 import type { DB } from './db'
-import { jobs, listings, results, runs, sources, support } from './tables'
-import { type Facts, type Posting, InputError } from './model'
-import { match } from './match'
+import { jobs, listings, postings, results, runs, sources, support } from './tables'
+import { type Facts, type Posting, type Rejection, InputError } from './model'
+import { assess, isMatch } from './match'
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 export function normalizeUrl(raw: string) {
@@ -35,7 +35,7 @@ function byVacancy(db: DB, key: string | null) {
 function listingKey(p: Posting) {
   return p.key ? 'id:' + hash(p.key) : 'url:' + hash(normalizeUrl(p.url))
 }
-function identify(db: DB, providerId: number, p: Posting, seen: number, expires: number) {
+function identify(db: DB, providerId: number, p: Posting, seen: number) {
   const key = listingKey(p)
   const vacancy = vacancyKey(p.url)
   const old = db
@@ -55,7 +55,7 @@ function identify(db: DB, providerId: number, p: Posting, seen: number, expires:
   job ??= db.insert(jobs).values({ vacancy }).returning().get()
   const { title, employer, location, offsets, arrangement, seniority, posted, terms } = p
   const facts: Facts = { title, employer, location, offsets, arrangement, seniority, posted, terms }
-  const data = { facts, url: p.url, seen, expires, availability: 'active' }
+  const data = { facts, url: p.url, seen }
   if (old && old.seen <= seen) db.update(listings).set(data).where(eq(listings.id, old.id)).run()
   return (
     old ??
@@ -68,21 +68,27 @@ function identify(db: DB, providerId: number, p: Posting, seen: number, expires:
 }
 
 export type Run = typeof runs.$inferSelect
-export function recordPage(
-  db: DB,
-  run: Run,
-  providerId: number,
-  page: Posting[],
-  seen: number,
-  retention: number,
-) {
+/** Records every posting of a page once per source, and the run's outcome for each. */
+export function recordPage(db: DB, run: Run, providerId: number, page: Posting[], seen: number) {
   const running = and(
     eq(sources.runId, run.id),
     eq(sources.providerId, providerId),
     eq(sources.status, 'running'),
   )
   const now = Date.now()
-  db.$client
+  const conn = db.$client
+  // A cached page never overwrites details from a later request.
+  const keep = conn.prepare(`
+    INSERT INTO posting(provider_id,source_key,url,title,employer,details,first_seen_at,last_seen_at)
+    VALUES (?,?,?,?,?,?,?,?)
+    ON CONFLICT(provider_id,source_key) DO UPDATE SET url=excluded.url, title=excluded.title,
+      employer=excluded.employer, details=excluded.details, last_seen_at=excluded.last_seen_at
+    WHERE excluded.last_seen_at>posting.last_seen_at`)
+  const find = conn.prepare('SELECT id FROM posting WHERE provider_id=? AND source_key=?').pluck()
+  const observe = conn.prepare(
+    'INSERT INTO observation(run_id,posting_id,outcome,detail) VALUES (?,?,?,?) ON CONFLICT DO NOTHING',
+  )
+  conn
     .transaction(() => {
       if (
         !db
@@ -93,19 +99,23 @@ export function recordPage(
       )
         return
       for (const posting of page) {
-        const expires = Math.min(seen + retention, posting.expires ?? Infinity)
-        if (expires <= now) {
-          // A shorter explicit expiry supersedes earlier facts even when the listing no longer matches.
-          db.$client
-            .prepare(
-              'UPDATE listing SET expires_at=min(expires_at,?) WHERE provider_id=? AND source_key=? AND last_seen_at<=?',
-            )
-            .run(expires, providerId, listingKey(posting), seen)
+        const result = assess(posting, run.input, run.started)
+        if (!result) continue
+        const key = listingKey(posting)
+        const { url, title, employer, ...details } = posting
+        keep.run(providerId, key, url, title, employer, JSON.stringify(details), seen, seen)
+        const postingId = find.get(providerId, key)
+        // Sources may still list a vacancy after its closing date.
+        const outcome: typeof result =
+          (posting.expires ?? Infinity) <= now
+            ? ({ miss: 'closed', detail: 'Closed ' + day(posting.expires!) } satisfies Rejection)
+            : result
+        if (!isMatch(outcome)) {
+          observe.run(run.id, postingId, outcome.miss, outcome.detail)
           continue
         }
-        const evidence = match(posting, run.input, run.started)
-        if (!evidence) continue
-        const { id: listingId, jobId } = identify(db, providerId, posting, seen, expires)
+        observe.run(run.id, postingId, 'matched', null)
+        const { id: listingId, jobId } = identify(db, providerId, posting, seen)
         const fresh =
           db
             .update(jobs)
@@ -114,10 +124,19 @@ export function recordPage(
             .run().changes > 0
         db.insert(results).values({ runId: run.id, jobId, fresh }).onConflictDoNothing().run()
         db.insert(support)
-          .values({ runId: run.id, jobId, listingId, providerId, evidence, evidenceUntil: expires })
+          .values({ runId: run.id, jobId, listingId, providerId, evidence: outcome })
           .onConflictDoNothing()
           .run()
       }
     })
     .immediate()
+}
+const day = (time: number) => new Date(time).toISOString().slice(0, 10)
+
+/** The job of a recorded posting, created with its listing when it never matched. */
+export function promote(db: DB, postingId: number) {
+  const row = db.select().from(postings).where(eq(postings.id, postingId)).get()
+  if (!row) throw new InputError('Record no longer available')
+  const { url, title, employer, details, providerId, lastSeen } = row
+  return identify(db, providerId, { ...details, url, title, employer }, lastSeen).jobId
 }

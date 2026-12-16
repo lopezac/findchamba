@@ -15,7 +15,7 @@
 - Manage career pages in [companies.ts](lib/companies.ts). When the user asks to add an employer, find and verify its public board, update the list and test the change. Keep link management out of the web app. New searches use the current list and retries use their original boards.
 - Merge listings only on reliable vacancy evidence. Keep original application links unchanged. Evaluate each listing independently and treat missing information as unknown.
 - Record first discovery atomically with the first result. Keep it independent of views, dismissal and applications.
-- Bound provider requests and reuse cached pages across searches. Purge expired content and explanations while preserving personal history.
+- Bound provider requests and reuse cached pages across searches. Keep every scanned posting, link, fact and match explanation in the local database without expiry. Only the request cache expires. Record why each unmatched posting failed so the user can review it.
 - Keep FindChamba local and usable offline. Do not add a required external service, CLI, agent, automatic applications or scheduling. Review actual usage before prioritizing new providers, statistics, filters or Spanish UI support.
 - Earlier research used the separate `job-radar` project. Preserve its MIT notice if reusing substantial code. Do not copy personal data.
 
@@ -30,9 +30,9 @@ Only make requested changes to the user's local database. Keep every tracking ac
 
 ### Local database and backup
 
-The default database is `~/.local/share/findchamba/findchamba.sqlite`. Check for an absolute `FINDCHAMBA_DB` override in the server environment. Open the existing file without creating a new one. Verify `PRAGMA database_list` and `PRAGMA user_version` before writing. This release uses **version 6** from [discovery](migrations/001-discovery.sql), [tracking](migrations/002-tracking.sql), [applied-only tracking](migrations/003-applied-only.sql), [more sources](migrations/004-sources.sql), [default career pages](migrations/005-career-defaults.sql) and [HiringRoom](migrations/006-hiringroom.sql). Stop if the path or version differs from the intended installation.
+The default database is `~/.local/share/findchamba/findchamba.sqlite`. Check for an absolute `FINDCHAMBA_DB` override in the server environment. Open the existing file without creating a new one. Verify `PRAGMA database_list` and `PRAGMA user_version` before writing. This release uses **version 7** from [discovery](migrations/001-discovery.sql), [tracking](migrations/002-tracking.sql), [applied-only tracking](migrations/003-applied-only.sql), [more sources](migrations/004-sources.sql), [default career pages](migrations/005-career-defaults.sql), [HiringRoom](migrations/006-hiringroom.sql) and [kept postings](migrations/007-keep-postings.sql). Stop if the path or version differs from the intended installation.
 
-For a consistent backup including committed WAL data, run this from the repository root after `npm ci`. It uses the installed SQLite driver and a new private destination under your home directory. Verify the source path first. Keep backups outside Git and remove outdated copies according to the [provider retention rules](lib/providers/README.md).
+For a consistent backup including committed WAL data, run this from the repository root after `npm ci`. It uses the installed SQLite driver and a new private destination under your home directory. Verify the source path first. Keep backups outside Git and remove copies you no longer need.
 
 ```sh
 node --input-type=module <<'JS'
@@ -43,7 +43,7 @@ import { mkdtempSync } from 'node:fs'
 
 const path = process.env.FINDCHAMBA_DB || join(homedir(), '.local/share/findchamba/findchamba.sqlite')
 const db = new Database(path, { readonly: true, fileMustExist: true })
-if (db.pragma('user_version', { simple: true }) !== 6) throw Error('Unexpected schema')
+if (db.pragma('user_version', { simple: true }) !== 7) throw Error('Unexpected schema')
 const dest = join(mkdtempSync(join(homedir(), 'findchamba-backup-')), 'findchamba.sqlite')
 await db.backup(dest)
 db.close()

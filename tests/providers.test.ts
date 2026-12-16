@@ -17,7 +17,7 @@ import { companyLinks, companyPages } from '../lib/companies'
 import { adapters, hour, plain } from '../lib/providers'
 import { execute } from '../lib/runner'
 import { workspace } from '../lib/workspace'
-import { careerPages as links, profile, samples, start, temporary } from './helpers'
+import { careerPages as links, inputOf, profile, samples, start, temporary } from './helpers'
 
 const host = (input: RequestInfo | URL) => new URL(String(input)).hostname
 // Serves each provider's sample on the first page. Overrides match a word in the URL.
@@ -402,7 +402,7 @@ describe('searches across every source', () => {
         .prepare("UPDATE profile SET preferences=json_set(preferences,'$.careerPages',?)")
         .run(pages)
       db.$client.exec("UPDATE run_source SET status='failed'")
-      const original = workspace(db).runs[0].input
+      const original = inputOf(db)
       db.$client.close()
       const upgraded = openDatabase(file)
       try {

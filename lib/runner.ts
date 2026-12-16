@@ -168,7 +168,7 @@ async function searchSource(ctx: Context, code: Code, group: Run[]) {
           if (!fetched.has(key)) fetched.set(key, pageFor(ctx, code, query, cursor))
           const cached: Cached = await fetched.get(key)!
           ctx.signal.throwIfAborted()
-          recordPage(ctx.db, run, id, cached.page.jobs, cached.seen, adapter.retention)
+          recordPage(ctx.db, run, id, cached.page.jobs, cached.seen)
           cursor = cached.page.next
         }
       } catch (error) {

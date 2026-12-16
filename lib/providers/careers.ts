@@ -5,7 +5,6 @@ import {
   arrangementIn,
   clean,
   date,
-  day,
   description,
   employer,
   hour,
@@ -26,8 +25,8 @@ const boards =
       .pages.filter((page) => page.code === code)
       .map((page) => page.board)
 const path = encodeURIComponent
-// None of these platforms publishes request or retention limits for its public listings.
-const common = { interval: 1000, reuse: hour, retention: 7 * day }
+// None of these platforms publishes request limits for its public listings.
+const common = { interval: 1000, reuse: hour }
 const workplaces: Record<string, Posting['arrangement']> = {
   remote: 'Remote',
   hybrid: 'Hybrid',
