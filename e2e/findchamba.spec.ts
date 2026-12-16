@@ -221,6 +221,14 @@ test('Discover fits the results and application controls on a scaled desktop', a
   await expect(rows.last().getByText('Viewed')).toBeInViewport({ ratio: 1 })
   await expect(rows.last()).toBeInViewport({ ratio: 1 })
   expect(await page.evaluate(() => window.scrollY)).toBe(0)
+
+  // Opening the last filter group scrolls the filters without extending the page.
+  const height = () => page.evaluate(() => document.documentElement.scrollHeight)
+  const pageHeight = await height()
+  const filters = page.getByRole('region', { name: 'Filters' })
+  await filters.locator('summary', { hasText: 'Career page links' }).click()
+  await expect(filters.getByLabel('Career page links')).toBeVisible()
+  expect(await height()).toBe(pageHeight)
 })
 test('profile, combined discovery, restart and review', async ({ page }) => {
   const { click, fill } = controls(page)

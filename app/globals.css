@@ -711,7 +711,9 @@ dialog:has(.settings-panel) > div {
     border: 1px solid var(--color-line);
     border-radius: 14px;
   }
+  /* Positioned so visually hidden labels scroll and clip with the filters instead of extending the page. */
   .filters {
+    position: relative;
     flex: 1;
     min-height: 0;
     overflow-y: auto;
