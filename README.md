@@ -13,7 +13,7 @@ npm run dev
 
 Open [http://127.0.0.1:3000](http://127.0.0.1:3000). Keep the terminal open while using FindChamba. Press Ctrl+C to stop it. On later starts, run only `npm run dev`. If port 3000 is busy, run `npm run dev -- --port 3001` and open port 3001 instead.
 
-FindChamba runs on loopback for one user. The first visit creates the SQLite database and applies migrations automatically. No separate database server, account or API key is required. On platforms without a prebuilt `better-sqlite3` binary, npm needs Python and a C++ build toolchain.
+FindChamba runs on loopback for one user. The first visit creates the SQLite database and applies migrations automatically. No separate database server or account is required. On platforms without a prebuilt `better-sqlite3` binary, npm needs Python and a C++ build toolchain.
 
 The default file is `~/.local/share/findchamba/findchamba.sqlite`. To use another location, set `FINDCHAMBA_DB` to an absolute path outside this checkout before starting the server. Use one server per database. See [local backups and schema checks](AGENTS.md#local-database-and-backup) before upgrading or editing in bulk.
 
@@ -35,11 +35,11 @@ FindChamba hides jobs that rule out your country. It checks the job's minimum ex
 
 ## Optional CV autofill
 
-Open **Settings → API key** and enter an [OpenAI API key](https://platform.openai.com/api-keys) or a [Claude API key](https://platform.claude.com/keys/api-keys). Without a saved key, **Add API key** in **Autofill from CV** opens the same tab and returns to the upload after you save. FindChamba uses the provider that matches the key. Claude keys start with `sk-ant-`. Use a Claude key scoped to one workspace. Only one key is active. Saving a key for the other provider replaces it. Replace or remove the key on the **API key** tab. Saving a key checks its format locally. The provider checks access on the first import.
+Open **Settings**, expand **Autofill from CV** and select **Continue with ChatGPT**. Sign in to ChatGPT in the browser and allow FindChamba to use your ChatGPT plan. OpenAI then returns you to **Settings**. This needs a paid ChatGPT plan and FindChamba open at `http://127.0.0.1`, not `localhost`, because OpenAI only returns to that address. ChatGPT plan usage in other apps is an OpenAI preview and may change. No API key is needed.
 
-On the **Profile** tab, open **Autofill from CV** and choose a PDF, DOCX or UTF-8 TXT file up to 5 MB (100,000 characters for text). **Send to OpenAI** or **Send to Claude** sends the CV to that provider using your API account and may incur charges. For Claude, FindChamba sends the text of a DOCX file without images, headers or footers. Review country, existing skills, years of experience and languages. Edit the suggestions or click **Undo** to restore the previous draft. Click **Save profile** to keep the reviewed profile.
+Choose a PDF, DOCX or UTF-8 TXT file up to 5 MB (100,000 characters for text). **Send to ChatGPT** sends the CV to OpenAI. The request counts toward your ChatGPT plan's usage limits, which ChatGPT, Codex and other connected apps share. **Manage usage** opens ChatGPT settings, where you can review usage and set a limit for FindChamba. For DOCX files, FindChamba sends the text without images, headers or footers. Review country, existing skills, years of experience and languages. Edit the suggestions or click **Undo** to restore the previous draft. Click **Save profile** to keep the reviewed profile.
 
-FindChamba keeps no copy of the CV. The server saves the key in an unencrypted file beside the database with the suffix `.openai-key` or `.anthropic-key` and owner-only permissions on Unix. Keep this file private and outside backups. Removing it in **Settings** leaves the key active at the provider. See [OpenAI access and retention](lib/providers/README.md#openai-cv-autofill) and [Claude access and retention](lib/providers/README.md#claude-cv-autofill). Manual entry works offline without a key.
+FindChamba keeps no copy of the CV. The server saves the ChatGPT sign-in in an unencrypted file beside the database with the suffix `.chatgpt` and owner-only permissions on Unix. Keep this file private and outside backups. **Sign out** ends the session at OpenAI and deletes its tokens. To disconnect FindChamba completely, open ChatGPT **Settings → Security and login**. Signing in deletes the `.openai-key` and `.anthropic-key` files saved by earlier versions. See [ChatGPT access and retention](lib/providers/README.md#chatgpt-plan-autofill). Manual entry works offline without signing in.
 
 ## Daily workflow
 

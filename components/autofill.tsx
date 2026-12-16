@@ -1,167 +1,161 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Check, ChevronDown, FileUp, KeyRound, LoaderCircle, Sparkles } from 'lucide-react'
-import {
-  cvTypes,
-  maxCvSize,
-  providers,
-  suggestions,
-  type Provider,
-  type Suggestions,
-} from '@/lib/autofill'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { Check, ChevronDown, FileUp, LoaderCircle, Sparkles } from 'lucide-react'
+import { chatgptUsage, cvTypes, maxCvSize, suggestions, type Suggestions } from '@/lib/autofill'
 import type { Profile } from '@/lib/model'
-import { Input } from './ui/input'
 import { Button } from './ui/button'
+import { ChatGPTLogo } from './chatgpt-logo'
 
-async function request(
-  method: string,
-  body?: string | File,
-  type = 'text/plain',
-  signal?: AbortSignal,
-) {
-  const response = await fetch('/api/autofill', {
-    method,
-    body,
-    signal,
-    cache: 'no-store',
-    headers: { 'X-FindChamba': 'autofill', 'Content-Type': type },
-  })
-  const data = await response.json()
-  return { status: response.status, data }
+const headers = { 'X-FindChamba': 'autofill' }
+
+// connected is undefined while checking. email names the saved ChatGPT account.
+// rejected and notice explain why the user needs to sign in again.
+export type Access = {
+  connected?: boolean
+  email?: string
+  error?: string
+  rejected?: string
+  notice?: string
 }
 
-// provider is undefined while checking, null without a key.
-// rejected holds the provider's answer when it refused the saved key.
-export type KeyStatus = { provider?: Provider | null; error?: string; rejected?: string }
+// Messages for the ?chatgpt= outcome of the sign-in callback.
+const outcomes: Record<string, string> = {
+  declined: 'ChatGPT plan use wasn’t allowed. Continue with ChatGPT and allow it to use autofill.',
+  expired: 'The sign-in expired or started in another window. Continue with ChatGPT again.',
+  mismatch:
+    'You chose a different ChatGPT account. Continue with the same account, or select Use a different account.',
+  failed: 'Could not sign in with ChatGPT. Try again.',
+}
 
-export function useApiKey() {
-  const [status, setStatus] = useState<KeyStatus>({})
+export function useAccess() {
+  const [access, setAccess] = useState<Access>({})
   useEffect(() => {
     let active = true
-    request('GET')
-      .then(({ data }) => {
-        if (active) setStatus(data.error ? { error: data.error } : { provider: data.provider })
+    fetch('/api/autofill', { cache: 'no-store', headers })
+      .then((response) => response.json())
+      .then((data) => {
+        if (active)
+          setAccess(
+            data.error ? { error: data.error } : { connected: data.connected, email: data.email },
+          )
       })
       .catch(() => {
         if (active)
-          setStatus({ error: 'Could not check your API key. Reopen Settings to try again.' })
+          setAccess({
+            error: 'Could not check your ChatGPT sign-in. Reopen Settings to try again.',
+          })
       })
     return () => {
       active = false
     }
   }, [])
-  return [status, setStatus] as const
+  return [access, setAccess] as const
 }
 
-export function ApiKey({
-  status,
-  update,
-  focus,
+function SignIn({
+  access,
+  busy,
+  setBusy,
+  message,
 }: {
-  status: KeyStatus
-  update: (provider: Provider | null) => void
-  focus?: boolean
+  access: Access
+  busy: boolean
+  setBusy: (busy: boolean) => void
+  message?: string
 }) {
-  const { provider, rejected } = status
-  const [editing, setEditing] = useState(false)
-  const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  async function change(key?: string) {
+  async function start(fresh: boolean) {
     setBusy(true)
     setError('')
     try {
-      const { data } = await request(key === undefined ? 'DELETE' : 'PUT', key)
-      if (data.error) return setError(data.error)
-      setEditing(false)
-      update(data.provider)
+      const response = await fetch('/api/chatgpt' + (fresh ? '?fresh' : ''), {
+        method: 'POST',
+        cache: 'no-store',
+        headers,
+      })
+      const data = await response.json()
+      if (!response.ok || !data.url) throw new Error(data.error)
+      // OpenAI returns to /auth/callback, which reopens Settings here.
+      window.location.assign(data.url)
+    } catch (e) {
+      setBusy(false)
+      setError(
+        e instanceof Error && e.message
+          ? e.message
+          : 'Could not start the ChatGPT sign-in. Try again.',
+      )
+    }
+  }
+  return (
+    <div className="mt-3 grid gap-3">
+      <div className="grid gap-1">
+        <h3>Use your ChatGPT plan</h3>
+        <p className="text-[13px]">
+          Complete eligible AI requests in this app with usage included in your ChatGPT plan or
+          credits balance.
+        </p>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Button data-oai-siwc-button="" disabled={busy} onClick={() => start(false)}>
+          {busy ? <LoaderCircle className="animate-spin" /> : <ChatGPTLogo />}
+          Continue with ChatGPT
+        </Button>
+        {access.email && (
+          <button className="link text-[13px]" disabled={busy} onClick={() => start(true)}>
+            Use a different account
+          </button>
+        )}
+      </div>
+      {(error || message) && <p role="alert">{error || message}</p>}
+    </div>
+  )
+}
+
+function Plan({
+  access,
+  busy,
+  setBusy,
+  setAccess,
+}: {
+  access: Access
+  busy: boolean
+  setBusy: (busy: boolean) => void
+  setAccess: (access: Access) => void
+}) {
+  const [error, setError] = useState('')
+  async function signOut() {
+    setBusy(true)
+    setError('')
+    try {
+      const response = await fetch('/api/chatgpt', { method: 'DELETE', cache: 'no-store', headers })
+      const data = await response.json()
+      if (!response.ok) return setError(data.error)
+      setAccess({
+        connected: data.connected,
+        email: data.email,
+        notice: data.revoked
+          ? undefined
+          : 'Signed out on this computer, but OpenAI didn’t confirm it. To disconnect FindChamba, open ChatGPT Settings → Security and login.',
+      })
     } catch {
-      setError('Could not update your key. Try again.')
+      setError('Could not sign out. Try again.')
     } finally {
       setBusy(false)
     }
   }
-  const remove = (
-    <Button size="sm" variant="danger" disabled={busy} onClick={() => change()}>
-      Remove key
-    </Button>
-  )
   return (
-    <div className="grid gap-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <KeyRound size={17} className="text-primary" />
-        <h3>OpenAI or Claude API key</h3>
-        <span role="status" className="tag ml-auto">
-          {provider === undefined
-            ? status.error
-              ? 'Unavailable'
-              : 'Checking…'
-            : provider
-              ? providers[provider].name + ' •••••••• · ' + (rejected ? 'Rejected' : 'Saved')
-              : 'Not configured'}
-        </span>
-      </div>
-      <p className="text-[13px]">
-        Only CV autofill uses this key. FindChamba saves it in a private file on this computer. Get
-        an{' '}
-        <a className="link" href={providers.openai.keys} target="_blank" rel="noreferrer">
-          OpenAI key
-        </a>{' '}
-        or a{' '}
-        <a className="link" href={providers.anthropic.keys} target="_blank" rel="noreferrer">
-          Claude key
+    <>
+      <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
+        <span className="font-semibold text-ink">Using ChatGPT plan</span>
+        {access.email && <span>{access.email}</span>}
+        <a className="link" href={chatgptUsage} target="_blank" rel="noreferrer">
+          Manage usage
         </a>
-        .
+        <button className="link sm:ml-auto" disabled={busy} onClick={signOut}>
+          Sign out
+        </button>
       </p>
-      {rejected && <p role="alert">{rejected}</p>}
-      {provider && !editing && !rejected ? (
-        <div className="flex gap-2">
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => setEditing(true)}>
-            Replace key
-          </Button>
-          {remove}
-        </div>
-      ) : (
-        provider !== undefined && (
-          <form
-            className="flex flex-wrap gap-2"
-            onSubmit={(event) => {
-              event.preventDefault()
-              const input = event.currentTarget.elements.namedItem('key') as HTMLInputElement
-              void change(input.value)
-            }}
-          >
-            <Input
-              className="flex-1 min-w-36"
-              aria-label="OpenAI or Claude API key"
-              name="key"
-              type="password"
-              autoComplete="off"
-              autoFocus={focus || editing}
-              required
-              maxLength={512}
-              placeholder="sk-… or sk-ant-…"
-              disabled={busy}
-            />
-            <Button disabled={busy} type="submit">
-              Save key
-            </Button>
-            {editing && (
-              <Button
-                variant="ghost"
-                disabled={busy}
-                onClick={() => {
-                  setEditing(false)
-                  setError('')
-                }}
-              >
-                Cancel
-              </Button>
-            )}
-            {rejected && !editing && remove}
-          </form>
-        )
-      )}
-      {(error || status.error) && <p role="alert">{error || status.error}</p>}
-    </div>
+      {error && <p role="alert">{error}</p>}
+    </>
   )
 }
 
@@ -169,20 +163,16 @@ function Upload({
   apply,
   busy,
   setBusy,
-  status,
-  reject,
-  openKey,
+  setAccess,
 }: {
   apply: (draft: Suggestions) => void
   busy: boolean
   setBusy: (busy: boolean) => void
-  status: KeyStatus
-  reject: (message: string) => void
-  openKey: () => void
+  setAccess: (access: Access) => void
 }) {
-  const { provider, rejected } = status
   const [file, setFile] = useState<File>()
   const [error, setError] = useState('')
+  const [usage, setUsage] = useState(false)
   const controller = useRef<AbortController | null>(null)
   useEffect(() => () => controller.current?.abort(), [])
   async function submit(event: FormEvent) {
@@ -193,20 +183,25 @@ function Upload({
       return setError('Choose a PDF, DOCX or TXT file.')
     if (!file.size || file.size > maxCvSize) return setError('Choose a nonempty CV up to 5 MB.')
     setError('')
+    setUsage(false)
     setBusy(true)
     controller.current = new AbortController()
     try {
-      const { status, data } = await request(
-        'POST',
-        file,
-        cvTypes[extension],
-        controller.current.signal,
-      )
-      if (status === 401) {
-        setFile(undefined)
-        return reject(data.error)
+      const response = await fetch('/api/autofill', {
+        method: 'POST',
+        body: file,
+        signal: controller.current.signal,
+        cache: 'no-store',
+        headers: { ...headers, 'Content-Type': cvTypes[extension] },
+      })
+      const data = await response.json()
+      // The server cleared a sign-in that ChatGPT no longer accepts.
+      if (response.status === 401 && data.connected === false)
+        return setAccess({ connected: false, email: data.email, rejected: data.error })
+      if (data.error) {
+        setUsage(!!data.usage)
+        return setError(data.error)
       }
-      if (data.error) return setError(data.error)
       apply(suggestions.parse(data.draft))
     } catch {
       setError('Could not read this CV. Try again or fill in the fields below.')
@@ -214,28 +209,6 @@ function Upload({
       setBusy(false)
     }
   }
-  if (provider === undefined)
-    return status.error ? (
-      <p className="mt-3" role="alert">
-        {status.error}
-      </p>
-    ) : (
-      <p className="mt-3 text-[13px]">Checking your API key…</p>
-    )
-  if (!provider || rejected)
-    return (
-      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
-        {rejected ? (
-          <p role="alert">{rejected}</p>
-        ) : (
-          <p className="text-[13px]">Autofill needs an OpenAI or Claude API key.</p>
-        )}
-        <Button size="sm" variant="outline" disabled={busy} onClick={openKey}>
-          <KeyRound />
-          {rejected ? 'Replace API key' : 'Add API key'}
-        </Button>
-      </div>
-    )
   return (
     <form onSubmit={submit} className="mt-3 grid gap-3">
       <label>
@@ -254,14 +227,23 @@ function Upload({
         />
       </label>
       <p className="text-[13px]">
-        {providers[provider].name} will receive your entire CV. API charges may apply. FindChamba
-        won’t keep the file.
+        OpenAI will receive your entire CV. This counts toward your ChatGPT plan’s usage limits.
+        FindChamba won’t keep the file.
       </p>
       <Button className="justify-self-start" disabled={!file || busy} type="submit">
         {busy ? <LoaderCircle className="animate-spin" /> : <FileUp />}
-        {busy ? 'Reading CV…' : 'Send to ' + providers[provider].name}
+        {busy ? 'Reading CV…' : 'Send to ChatGPT'}
       </Button>
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p role="alert">
+          {error}{' '}
+          {usage && (
+            <a className="link" href={chatgptUsage} target="_blank" rel="noreferrer">
+              Manage usage
+            </a>
+          )}
+        </p>
+      )}
     </form>
   )
 }
@@ -271,19 +253,22 @@ export function Autofill({
   update,
   busy,
   setBusy,
-  status,
-  reject,
-  openKey,
+  access,
+  setAccess,
+  outcome,
 }: {
   profile: Profile
   update: (profile: Profile) => void
   busy: boolean
   setBusy: (busy: boolean) => void
-  status: KeyStatus
-  reject: (message: string) => void
-  openKey: () => void
+  access: Access
+  setAccess: (access: Access) => void
+  // The sign-in callback's result when Settings opens after it.
+  outcome?: string
 }) {
-  const [expanded, expand] = useState(false)
+  const id = useId()
+  const [expanded, expand] = useState(!!outcome)
+  const [welcome, setWelcome] = useState(outcome === 'welcome')
   const [previous, remember] = useState<Profile>()
   function apply(draft: Suggestions) {
     remember(profile)
@@ -294,6 +279,54 @@ export function Autofill({
       languages: draft.languages || profile.languages,
     })
     expand(false)
+  }
+  function panel() {
+    if (access.connected === undefined)
+      return access.error ? (
+        <p className="mt-3" role="alert">
+          {access.error}
+        </p>
+      ) : (
+        <p className="mt-3 text-[13px]">Checking your ChatGPT sign-in…</p>
+      )
+    if (!access.connected)
+      return (
+        <SignIn
+          access={access}
+          busy={busy}
+          setBusy={setBusy}
+          message={access.rejected || access.notice || (outcome && outcomes[outcome])}
+        />
+      )
+    // Shown once, after the first sign-in on this installation.
+    if (welcome)
+      return (
+        <div
+          role="group"
+          aria-labelledby={id}
+          className="mt-3 grid gap-2 rounded-lg border border-line bg-white p-4"
+        >
+          <h3 id={id}>You’re using your ChatGPT plan</h3>
+          <p className="text-[13px]">
+            Eligible usage in this app uses your ChatGPT plan. Manage usage in your ChatGPT
+            settings.
+          </p>
+          <Button
+            size="sm"
+            className="justify-self-start"
+            autoFocus
+            onClick={() => setWelcome(false)}
+          >
+            Got it
+          </Button>
+        </div>
+      )
+    return (
+      <>
+        <Plan access={access} busy={busy} setBusy={setBusy} setAccess={setAccess} />
+        <Upload apply={apply} busy={busy} setBusy={setBusy} setAccess={setAccess} />
+      </>
+    )
   }
   return (
     <div className="rounded-xl border border-line bg-muted px-4 py-2 mb-3">
@@ -306,16 +339,7 @@ export function Autofill({
         <Sparkles size={17} /> Autofill from CV
         <ChevronDown size={16} className={expanded ? 'ml-auto rotate-180' : 'ml-auto'} />
       </button>
-      {expanded && (
-        <Upload
-          apply={apply}
-          busy={busy}
-          setBusy={setBusy}
-          status={status}
-          reject={reject}
-          openKey={openKey}
-        />
-      )}
+      {expanded && panel()}
       {!expanded && previous && (
         <div role="status" className="mt-2 flex items-center gap-2 text-[13px]">
           <Check size={16} className="text-primary shrink-0" />

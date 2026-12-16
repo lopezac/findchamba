@@ -512,157 +512,148 @@ test('career pages search each company board and name a missing one', async ({ p
   await expect(page.getByLabel('Career page links')).toHaveValue(/jobs\.lever\.co\/example/)
 })
 
-test('CV autofill asks for a missing key, previews edits and keeps the key out of search data', async ({
+// Stands in for OpenAI's authorization page and returns to the app's callback. The code carries
+// the nonce and PKCE challenge to the synthetic token endpoint in e2e/providers.mjs.
+async function authorize(page: Page, answer: Record<string, string> = {}) {
+  const requests: URLSearchParams[] = []
+  await page.route('https://auth.openai.com/**', (route) => {
+    const params = new URL(route.request().url()).searchParams
+    requests.push(params)
+    const code = { nonce: params.get('nonce'), challenge: params.get('code_challenge') }
+    const callback = new URL(params.get('redirect_uri')!)
+    const query = {
+      code: Buffer.from(JSON.stringify(code)).toString('base64url'),
+      state: params.get('state')!,
+      client_id: 'oaiapp_synthetic',
+      iss: 'https://auth.openai.com',
+      ...answer,
+    }
+    for (const [name, value] of Object.entries(query)) callback.searchParams.set(name, value)
+    return route.fulfill({ status: 302, headers: { location: callback.href } })
+  })
+  return requests
+}
+
+test('CV autofill signs in with ChatGPT, previews edits and keeps tokens out of search data', async ({
   page,
 }) => {
-  const { click, fill } = controls(page)
+  const { click } = controls(page)
   const dialog = page.getByRole('dialog')
-  const key = 'sk-synthetic-openai-key'
   const cv = {
     name: 'example.txt',
     mimeType: 'text/plain',
     buffer: Buffer.from('Argentina. Python and SQL for four years. Spanish, English.'),
   }
-  const tab = (name: string) => dialog.getByRole('tab', { name, exact: true })
+  const requests = await authorize(page)
   await page.goto('/')
   await click('Settings')
-  await dialog.getByLabel('Country').fill('Chile')
   await click('Autofill from CV')
-  await expect(dialog).toContainText('Autofill needs an OpenAI or Claude API key.')
-  await expect(dialog.getByLabel('OpenAI or Claude API key')).toHaveCount(0)
-  await click('Add API key')
-  await expect(tab('API key')).toHaveAttribute('aria-selected', 'true')
-  await expect(dialog.getByRole('button', { name: 'Save profile' })).toHaveCount(0)
-  await expect(dialog.getByLabel('OpenAI or Claude API key')).toBeFocused()
-  await fill('OpenAI or Claude API key', 'wrong')
-  await click('Save key')
-  await expect(dialog.getByRole('alert')).toContainText('valid OpenAI')
-  await fill('OpenAI or Claude API key', key)
-  await click('Save key')
-  await expect(tab('Profile')).toHaveAttribute('aria-selected', 'true')
-  await expect(dialog.getByLabel('Country')).toHaveValue('Chile')
+  await expect(dialog).toContainText('Use your ChatGPT plan')
+  await expect(page.getByLabel('CV file')).toHaveCount(0)
+  await click('Continue with ChatGPT')
+  await expect(
+    dialog.getByRole('heading', { name: 'You’re using your ChatGPT plan' }),
+  ).toBeVisible()
+  await expect(page).toHaveURL('http://127.0.0.1:3278/')
+  expect(Object.fromEntries(requests[0])).toMatchObject({
+    client_id: 'dynamic_agent_client',
+    agent_name_hint: 'FindChamba',
+    redirect_uri: 'http://127.0.0.1:3278/auth/callback',
+    resource: 'https://api.openai.com/v1',
+  })
+  await click('Got it')
+  await expect(dialog).toContainText('Using ChatGPT plan')
+  await expect(dialog).toContainText('user@example.org')
+  await expect(dialog.getByRole('link', { name: 'Manage usage' })).toHaveAttribute(
+    'href',
+    'https://chatgpt.com/settings/usage',
+  )
   await expect(page.getByLabel('CV file')).toBeFocused()
+  await dialog.getByLabel('Country').fill('Chile')
   await page.getByLabel('CV file').setInputFiles(cv)
-  expect(existsSync(file + '.requests')).toBe(false)
-  await click('Send to OpenAI')
+  await click('Send to ChatGPT')
   await expect(dialog.getByLabel('Country')).toHaveValue('Argentina')
   await expect(dialog.getByLabel('Existing skills')).toHaveValue('Python, SQL')
   await expect(dialog.getByLabel('Years of experience')).toHaveValue('4')
   await expect(dialog.getByLabel('Languages')).toHaveValue('Spanish, English')
   const snapshot = await (await page.request.get('/api')).json()
   expect(snapshot.profile.country).toBe('')
-  expect(JSON.stringify(snapshot)).not.toContain(key)
+  expect(JSON.stringify(snapshot)).not.toContain('synthetic-')
   await click('Undo')
   await expect(dialog.getByLabel('Country')).toHaveValue('Chile')
   await click('Autofill from CV')
   await page.getByLabel('CV file').setInputFiles(cv)
-  await click('Send to OpenAI')
+  await click('Send to ChatGPT')
   await expect(dialog.getByLabel('Country')).toHaveValue('Argentina')
   await dialog.getByLabel('Years of experience').fill('5')
   await click('Save profile')
   await expect(dialog).toHaveCount(0)
+
+  // The sign-in survives a restart. A usage limit links to ChatGPT settings.
   await stop()
   await start()
   await page.reload()
   await click('Settings')
   await expect(dialog.getByLabel('Country')).toHaveValue('Argentina')
   await expect(dialog.getByLabel('Years of experience')).toHaveValue('5')
-  await click('Close')
-  await click('Settings')
-  await tab('API key').click()
-  await expect(dialog.getByRole('status')).toContainText('Saved')
-  await expect(dialog).not.toContainText(key)
-  await click('Replace key')
-  await fill('OpenAI or Claude API key', 'sk-synthetic-invalid-key')
-  await click('Save key')
-  await expect(dialog.getByRole('button', { name: 'Replace key' })).toBeVisible()
-  await expect(tab('API key')).toHaveAttribute('aria-selected', 'true')
-  await click('Close')
-  await click('Settings')
   await click('Autofill from CV')
-  await page.getByLabel('CV file').setInputFiles(cv)
-  await click('Send to OpenAI')
-  await expect(dialog.getByRole('alert')).toContainText('permissions')
+  await expect(dialog).not.toContainText('You’re using your ChatGPT plan')
+  await page.getByLabel('CV file').setInputFiles({ ...cv, buffer: Buffer.from('Usage limit') })
+  await click('Send to ChatGPT')
+  const alert = dialog.getByRole('alert')
+  await expect(alert).toContainText('Usage limit reached')
+  await expect(alert.getByRole('link', { name: 'Manage usage' })).toBeVisible()
   await expect(dialog.getByLabel('Country')).toHaveValue('Argentina')
-  await expect(dialog.getByLabel('Years of experience')).toHaveValue('5')
+
+  // Signing out keeps the registration, so the next sign-in reuses its client.
+  await click('Sign out')
+  await expect(dialog.getByRole('button', { name: 'Use a different account' })).toBeVisible()
   await expect(page.getByLabel('CV file')).toHaveCount(0)
-  await click('Replace API key')
-  await expect(dialog.getByRole('status')).toContainText('Rejected')
-  await expect(dialog.getByRole('alert')).toContainText('permissions')
-  await click('Remove key')
-  await expect(dialog.getByRole('status')).toContainText('Not configured')
-  await expect(tab('API key')).toHaveAttribute('aria-selected', 'true')
-  await tab('Profile').click()
-  await expect(dialog).toContainText('Autofill needs an OpenAI or Claude API key.')
-  await click('Close')
-  await click('Settings')
-  await click('Autofill from CV')
-  await expect(dialog.getByRole('button', { name: 'Add API key' })).toBeVisible()
+  await click('Continue with ChatGPT')
+  await expect(page.getByLabel('CV file')).toBeVisible()
+  await expect(dialog).not.toContainText('You’re using your ChatGPT plan')
+  expect(requests[1].get('client_id')).toBe('oaiapp_synthetic')
+  expect(requests[1].get('login_hint')).toBe('user@example.org')
+  expect(requests[1].has('agent_name_hint')).toBe(false)
+  expect(requests[1].get('ext_agent_host_id')).toBe(requests[0].get('ext_agent_host_id'))
 })
 
-test('Settings configures a key on mobile and the local API protects it', async ({
+test('Settings explains a declined sign-in on mobile and the local API protects it', async ({
   page,
   request,
 }) => {
-  const { click, fill } = controls(page)
+  const { click } = controls(page)
   await page.setViewportSize({ width: 375, height: 740 })
   const headers = { 'X-FindChamba': 'autofill' }
+  const dialog = page.getByRole('dialog')
   const url = '/api/autofill'
   expect((await request.post(url, { headers, data: 'Example' })).status()).toBe(401)
-  const tab = (name: string) => page.getByRole('tab', { name, exact: true })
-  await page.goto('/')
-  await click('Settings')
-  await tab('Profile').focus()
-  await page.keyboard.press('ArrowRight')
-  await expect(tab('API key')).toBeFocused()
-  await expect(tab('API key')).toHaveAttribute('aria-selected', 'true')
-  await expect(page.getByRole('status')).toContainText('Not configured')
-  await fill('OpenAI or Claude API key', 'sk-synthetic-openai-key')
-  await click('Save key')
-  await expect(page.getByRole('status')).toContainText('Saved')
-  await expect(tab('API key')).toHaveAttribute('aria-selected', 'true')
-  await click('Close')
-  expect((await request.delete(url)).status()).toBe(403)
+  expect((await request.post('/api/chatgpt')).status()).toBe(403)
+  expect((await request.delete('/api/chatgpt')).status()).toBe(403)
   expect(
     (
-      await request.delete(url, { headers: { ...headers, Origin: 'https://example.org' } })
+      await request.post('/api/chatgpt', {
+        headers: { ...headers, Origin: 'https://example.org' },
+      })
     ).status(),
   ).toBe(403)
-  expect(await (await request.get(url, { headers })).json()).toEqual({ provider: 'openai' })
+  const unknown = await request.get('/auth/callback?state=unknown&code=x', { maxRedirects: 0 })
+  expect(unknown.status()).toBe(303)
+  expect(unknown.headers().location).toBe('/?chatgpt=expired')
+  expect(await (await request.get(url, { headers })).json()).toEqual({ connected: false })
+
+  await authorize(page, { error: 'access_denied' })
+  await page.goto('/')
   await click('Settings')
   await click('Autofill from CV')
-  await page
-    .getByLabel('CV file')
-    .setInputFiles({ name: 'empty.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(0) })
-  await click('Send to OpenAI')
-  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('nonempty')
+  await click('Continue with ChatGPT')
+  await expect(dialog.getByRole('alert')).toContainText('wasn’t allowed')
+  await expect(page).toHaveURL('http://127.0.0.1:3278/')
+  await expect(page.getByLabel('CV file')).toHaveCount(0)
   expect(existsSync(file + '.requests')).toBe(false)
-  await page.getByLabel('CV file').setInputFiles({
-    name: 'example.pdf',
-    mimeType: 'application/pdf',
-    buffer: Buffer.from('%PDF-1.7 synthetic'),
-  })
-  await click('Send to OpenAI')
-  await expect(page.getByRole('dialog').getByLabel('Country')).toHaveValue('Argentina')
   await click('Close')
-  await click('Settings')
-  await expect(page.getByRole('dialog').getByLabel('Country')).toHaveValue('')
-  await tab('API key').click()
-  await click('Replace key')
-  await fill('OpenAI or Claude API key', 'sk-ant-synthetic-claude-key')
-  await click('Save key')
-  await expect(page.getByRole('status')).toContainText('Claude')
-  expect(await (await request.get(url, { headers })).json()).toEqual({ provider: 'anthropic' })
-  await tab('Profile').click()
-  await click('Autofill from CV')
-  await page.getByLabel('CV file').setInputFiles({
-    name: 'example.txt',
-    mimeType: 'text/plain',
-    buffer: Buffer.from('Synthetic CV'),
-  })
-  await expect(page.getByRole('dialog')).toContainText('Claude will receive your entire CV')
-  await click('Send to Claude')
-  await expect(page.getByRole('dialog').getByLabel('Country')).toHaveValue('Uruguay')
+  await page.goto('/?chatgpt=expired')
+  await expect(dialog.getByRole('alert')).toContainText('sign-in expired')
 })
 
 test('one Fullstack role discovers all three spellings without duplicate results', async ({

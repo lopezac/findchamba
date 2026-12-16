@@ -6,7 +6,7 @@
 - Keep documentation lightweight. Update the README when setup, usage or verification changes. Confirm the license choice before adding a license.
 - Use **FindChamba** in prose and `findchamba` in package and service names. Write repository content, code, comments, tests, workflow names, internal messages and commits in English.
 - Use synthetic fixtures. Keep personal profiles, applications, CVs, databases, backups, tokens and private exports out of Git, logs and workflow definitions.
-- Send a CV to OpenAI or Claude only on explicit request and never store it locally. Keep saved API keys on the server, outside SQLite and backups.
+- Send a CV to OpenAI only on explicit request and never store it locally. Keep ChatGPT sign-in tokens on the server, outside SQLite, browser storage, logs and backups.
 - Before adding a provider, check its current access terms. Document allowed use, attribution, original links, retention and request limits with the adapter. Keep live provider calls out of routine tests.
 
 ## Implementation conventions

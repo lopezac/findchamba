@@ -73,6 +73,8 @@ export default function Home() {
   const [newOnly, setNewOnly] = useState(false)
   const [selected, select] = useState<Selection>(null)
   const [preferencesOpen, setPreferencesOpen] = useState(false)
+  // Sign in with ChatGPT returns to /?chatgpt=<outcome> and reopens Settings.
+  const [outcome, setOutcome] = useState<string>()
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
   const sequence = useRef(0)
@@ -100,6 +102,15 @@ export default function Home() {
       window.removeEventListener('focus', load)
     }
   }, [refresh])
+  useEffect(() => {
+    const result = new URLSearchParams(window.location.search).get('chatgpt')
+    if (!result) return
+    window.history.replaceState(null, '', window.location.pathname)
+    void Promise.resolve().then(() => {
+      setOutcome(result)
+      setPreferencesOpen(true)
+    })
+  }, [])
   useEffect(() => {
     if (!running) return
     const interval = setInterval(() => refresh().catch(report), 500)
@@ -151,6 +162,7 @@ export default function Home() {
   }
   function close() {
     setPreferencesOpen(false)
+    setOutcome(undefined)
     setError('')
   }
   const notice = error && (
@@ -359,7 +371,9 @@ export default function Home() {
         )}
       </main>
       <AlertContext.Provider value={notice}>
-        {preferencesOpen && <SettingsDialog initial={data} send={send} close={close} />}
+        {preferencesOpen && (
+          <SettingsDialog initial={data} send={send} close={close} outcome={outcome} />
+        )}
       </AlertContext.Provider>
     </>
   )

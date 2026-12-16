@@ -504,39 +504,6 @@ dialog:has(.settings-panel) > div {
   margin: -6px -12px;
   padding: 6px 12px;
 }
-.settings-tabs {
-  display: flex;
-  flex-shrink: 0;
-  gap: 24px;
-  height: 40px;
-  margin: -8px 0 18px;
-  border-bottom: 1px solid var(--color-line);
-}
-.settings-tabs button {
-  position: relative;
-  padding: 0 3px;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--color-secondary);
-}
-.settings-tabs button:hover:not(:disabled) {
-  color: var(--color-primary);
-}
-.settings-tabs button:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
-}
-.settings-tabs [aria-selected='true'] {
-  color: var(--color-ink);
-}
-.settings-tabs [aria-selected='true']:after {
-  content: '';
-  position: absolute;
-  inset: auto 0 -1px;
-  height: 3px;
-  background: var(--color-ink);
-  border-radius: 3px 3px 0 0;
-}
 .check {
   display: flex;
   align-items: center;

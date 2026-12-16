@@ -15,7 +15,6 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.21.0",
     "@fontsource-variable/dm-sans": "^5.3.1",
     "better-sqlite3": "^12.11.1",
     "class-variance-authority": "^0.7.1",

@@ -1,37 +1,27 @@
-import { useId, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { MapPin } from 'lucide-react'
 import { profileSchema, type Profile } from '@/lib/model'
-import { ApiKey, Autofill, useApiKey } from './autofill'
+import { Autofill, useAccess } from './autofill'
 import { Modal, type Send } from './common'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
-
-const tabs = { profile: 'Profile', key: 'API key' } as const
-type Tab = keyof typeof tabs
-const order = Object.keys(tabs) as Tab[]
 
 export function Settings({
   initial,
   send,
   close,
+  outcome,
 }: {
   initial: { profile: Profile }
   send: Send
   close: () => void
+  // The Sign in with ChatGPT result when Settings reopens after the callback.
+  outcome?: string
 }) {
-  const id = useId()
-  const [tab, setTab] = useState<Tab>('profile')
-  // Return to the CV upload after saving a key requested from Autofill.
-  const [resume, setResume] = useState(false)
-  const [status, setStatus] = useApiKey()
+  const [access, setAccess] = useAccess()
   const [profile, update] = useState(initial.profile)
   const [error, setError] = useState('')
   const [reading, setReading] = useState(false)
-  function select(next: Tab, focus = false) {
-    setTab(next)
-    setResume(false)
-    if (focus) document.getElementById(id + next)?.focus()
-  }
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const result = profileSchema.safeParse(profile)
@@ -41,45 +31,7 @@ export function Settings({
   }
   return (
     <Modal title="Settings" close={close}>
-      <div
-        role="tablist"
-        aria-label="Settings"
-        className="settings-tabs"
-        onKeyDown={(e) => {
-          const index = order.indexOf(tab)
-          const moves: Record<string, number> = {
-            ArrowRight: index + 1,
-            ArrowLeft: index - 1,
-            Home: 0,
-            End: order.length - 1,
-          }
-          if (!(e.key in moves) || reading) return
-          e.preventDefault()
-          select(order[(moves[e.key] + order.length) % order.length], true)
-        }}
-      >
-        {order.map((name) => (
-          <button
-            key={name}
-            id={id + name}
-            role="tab"
-            aria-selected={tab === name}
-            aria-controls={id + name + '-panel'}
-            tabIndex={tab === name ? 0 : -1}
-            disabled={reading && tab !== name}
-            onClick={() => select(name)}
-          >
-            {tabs[name]}
-          </button>
-        ))}
-      </div>
-      <div
-        className="settings-panel"
-        role="tabpanel"
-        id={id + 'profile-panel'}
-        aria-labelledby={id + 'profile'}
-        hidden={tab !== 'profile'}
-      >
+      <div className="settings-panel">
         <Autofill
           profile={profile}
           update={(draft) => {
@@ -88,12 +40,9 @@ export function Settings({
           }}
           busy={reading}
           setBusy={setReading}
-          status={status}
-          reject={(rejected) => setStatus((current) => ({ ...current, rejected }))}
-          openKey={() => {
-            setTab('key')
-            setResume(true)
-          }}
+          access={access}
+          setAccess={setAccess}
+          outcome={outcome}
         />
         <form id="profile" aria-label="Profile" onSubmit={save}>
           <fieldset
@@ -151,38 +100,17 @@ export function Settings({
           </fieldset>
         </form>
       </div>
-      {tab === 'key' && (
-        <div
-          className="settings-panel"
-          role="tabpanel"
-          id={id + 'key-panel'}
-          aria-labelledby={id + 'key'}
-        >
-          <ApiKey
-            status={status}
-            focus={resume}
-            update={(provider) => {
-              setStatus({ provider })
-              if (resume && provider) select('profile')
-            }}
-          />
-        </div>
+      {error && (
+        <p className="mt-4" role="alert">
+          {error}
+        </p>
       )}
-      {tab === 'profile' && (
-        <>
-          {error && (
-            <p className="mt-4" role="alert">
-              {error}
-            </p>
-          )}
-          <div className="mt-4 flex items-center justify-between gap-3 border-t border-line pt-3">
-            <p className="text-[13px] max-sm:hidden">Applies to all new searches.</p>
-            <Button form="profile" type="submit" className="max-sm:w-full" disabled={reading}>
-              Save profile
-            </Button>
-          </div>
-        </>
-      )}
+      <div className="mt-4 flex items-center justify-between gap-3 border-t border-line pt-3">
+        <p className="text-[13px] max-sm:hidden">Applies to all new searches.</p>
+        <Button form="profile" type="submit" className="max-sm:w-full" disabled={reading}>
+          Save profile
+        </Button>
+      </div>
     </Modal>
   )
 }

@@ -1,48 +1,81 @@
 // Loaded only into the isolated Next.js process launched by Playwright.
 import { appendFileSync } from 'node:fs'
+import { createHash, generateKeyPairSync, sign } from 'node:crypto'
 const vacancy = 'https://example.org/jobs/42'
 const title = 'Backend Engineer'
 const companyName = 'Example'
 let failed = false
+// Synthetic Sign in with ChatGPT: a signing key, its JWKS and one access token.
+const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
+const keys = { keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'synthetic', alg: 'RS256' }] }
+const access = 'synthetic-chatgpt-access'
+const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url')
 globalThis.fetch = async (input, init) => {
   const url = new URL(input.url ?? input)
   appendFileSync(process.env.FINDCHAMBA_DB + '.requests', url.hostname + '\n')
   switch (url.hostname) {
+    case 'auth.openai.com': {
+      if (url.pathname === '/.well-known/jwks.json') return Response.json(keys)
+      if (url.pathname === '/api/accounts/oauth/revoke') return new Response(null, { status: 200 })
+      const form = new URLSearchParams(String(init?.body))
+      if (form.get('grant_type') === 'refresh_token')
+        return Response.json({
+          access_token: access,
+          refresh_token: 'synthetic-refresh',
+          expires_in: 3600,
+        })
+      // The browser test encodes the authorization request's nonce and PKCE challenge in the code.
+      const { nonce, challenge } = JSON.parse(Buffer.from(form.get('code'), 'base64url'))
+      const verifier = createHash('sha256').update(form.get('code_verifier')).digest('base64url')
+      if (form.get('client_id') !== 'oaiapp_synthetic' || verifier !== challenge)
+        return Response.json({ error: 'invalid_grant' }, { status: 400 })
+      const claims = {
+        iss: 'https://auth.openai.com',
+        aud: 'oaiapp_synthetic',
+        sub: 'synthetic-user',
+        email: 'user@example.org',
+        nonce,
+        exp: Math.floor(Date.now() / 1000) + 3600,
+      }
+      const unsigned = encode({ alg: 'RS256', kid: 'synthetic' }) + '.' + encode(claims)
+      const signature = sign('RSA-SHA256', Buffer.from(unsigned), privateKey)
+      return Response.json({
+        access_token: access,
+        refresh_token: 'synthetic-refresh',
+        id_token: unsigned + '.' + signature.toString('base64url'),
+        token_type: 'Bearer',
+        expires_in: 3600,
+        scope: 'chatgpt.tokens.use.direct email offline_access openid profile resource.invoke',
+      })
+    }
     case 'api.openai.com': {
       const headers = new Headers(init?.headers ?? input.headers)
-      if (headers.get('authorization') !== 'Bearer sk-synthetic-openai-key')
+      if (headers.get('authorization') !== 'Bearer ' + access)
         return new Response(null, { status: 401 })
+      if (url.pathname === '/v1/models')
+        return Response.json({ models: [{ slug: 'gpt-synthetic-mini', visibility: 'list' }] })
+      const [cv] = JSON.parse(init.body).input[0].content
+      if (cv.text === 'Usage limit')
+        return Response.json(
+          { error: { code: 'subscription_sharing_usage_limit_exceeded' } },
+          { status: 429 },
+        )
       const draft = {
         country: 'Argentina',
         skills: 'Python, SQL',
         languages: 'Spanish, English',
         years: 4,
       }
-      return Response.json({
-        status: 'completed',
-        output: [
-          { type: 'message', content: [{ type: 'output_text', text: JSON.stringify(draft) }] },
-        ],
-      })
-    }
-    case 'api.anthropic.com': {
-      const headers = new Headers(init?.headers ?? input.headers)
-      if (headers.get('authorization') !== 'Bearer sk-ant-synthetic-claude-key')
-        return Response.json(
-          { type: 'error', error: { type: 'authentication_error' } },
-          { status: 401 },
-        )
-      const draft = { country: 'Uruguay', skills: 'Go', languages: 'Spanish', years: 6 }
-      return Response.json({
-        id: 'msg_synthetic',
-        type: 'message',
-        role: 'assistant',
-        model: 'claude-opus-5-5',
-        content: [{ type: 'text', text: JSON.stringify(draft) }],
-        stop_reason: 'end_turn',
-        stop_sequence: null,
-        usage: { input_tokens: 1, output_tokens: 1 },
-      })
+      const events = [
+        { type: 'response.output_text.delta', delta: JSON.stringify(draft) },
+        { type: 'response.completed', response: { status: 'completed' } },
+      ]
+      return new Response(
+        events.map((event) => 'data: ' + JSON.stringify(event) + '\n\n').join(''),
+        {
+          headers: { 'Content-Type': 'text/event-stream' },
+        },
+      )
     }
     case 'himalayas.app':
       if (url.searchParams.get('q') === 'software engineer') {

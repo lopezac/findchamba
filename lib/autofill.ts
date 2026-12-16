@@ -7,20 +7,8 @@ export const cvTypes = {
   txt: 'text/plain',
 }
 export const maxCvSize = 5 * 1024 * 1024
-export const keySchema = z
-  .string()
-  .trim()
-  .max(512)
-  .regex(/^sk-[A-Za-z0-9_-]{12,}$/)
-
-export const providers = {
-  openai: { name: 'OpenAI', keys: 'https://platform.openai.com/api-keys' },
-  anthropic: { name: 'Claude', keys: 'https://platform.claude.com/keys/api-keys' },
-}
-export type Provider = keyof typeof providers
-// Claude API keys start with sk-ant-. Every other accepted key is an OpenAI key.
-export const keyProvider = (key: string): Provider =>
-  key.startsWith('sk-ant-') ? 'anthropic' : 'openai'
+// ChatGPT settings where users review usage and this app's limit.
+export const chatgptUsage = 'https://chatgpt.com/settings/usage'
 
 export const suggestions = profileSchema
   .extend({

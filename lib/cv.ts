@@ -1,9 +1,11 @@
-// Server-side CV handling shared by the autofill adapters.
+// Server-side CV handling for autofill.
 import { inflateRawSync } from 'node:zlib'
 import { cvTypes, maxCvSize, suggestions, type Suggestions } from './autofill'
 import { InputError } from './model'
 
 export class KeyError extends InputError {}
+// A plan or app usage limit that the user manages in the provider's settings.
+export class UsageError extends InputError {}
 
 const maxText = 100000
 export type Cv = { type: 'txt'; text: string } | { type: 'pdf' | 'docx'; bytes: Buffer }
@@ -44,7 +46,7 @@ function decode(text: string) {
   })
 }
 
-// Read the body text of a DOCX package for providers that accept only PDF or text.
+// Read the body text of a DOCX package to send it as text.
 // Only word/document.xml is inflated, with a bounded output size.
 export function docxText(bytes: Buffer) {
   const invalid = () => new InputError('Choose a valid DOCX file.')
@@ -106,7 +108,7 @@ export function parseDraft(text: string): Suggestions {
   return draft
 }
 
-// One CV request at a time across providers. A rate limit pauses only its provider.
+// One CV request at a time. A rate limit pauses requests to that provider.
 let busy = false
 const pausedUntil: Record<string, number> = {}
 export async function exclusive<T>(name: string, run: () => Promise<T>) {
