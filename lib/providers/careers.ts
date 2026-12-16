@@ -64,6 +64,8 @@ const lever = z.object({
   descriptionPlain: description,
   lists: z.array(z.object({ text: description, content: description })).nullish(),
   additionalPlain: description,
+  // Some employers write the whole posting in the salary section.
+  salaryDescriptionPlain: description,
   salaryRange: z
     .object({
       currency: description,
@@ -219,6 +221,7 @@ export const careers: Record<CareerCode, Adapter> = {
                 p.descriptionPlain,
                 ...(p.lists ?? []).map((l) => (l.text ?? '') + ' ' + plain(l.content)),
                 p.additionalPlain,
+                p.salaryDescriptionPlain,
               ].join(' '),
             ),
             posted: p.createdAt ?? undefined,

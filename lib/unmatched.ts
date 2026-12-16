@@ -58,7 +58,7 @@ export function unmatched(db: DB, { runs, miss, q, offset }: UnmatchedQuery) {
         WHERE li.provider_id=u.provider_id AND li.source_key=u.source_key
       ) AS tracked
       FROM (${latest}) u
-      WHERE :miss='all' OR (:miss='near' AND u.outcome NOT IN ('role','closed')) OR u.outcome=:miss
+      WHERE :miss='all' OR (:miss='near' AND u.outcome NOT IN ('role','technology','closed')) OR u.outcome=:miss
       ORDER BY coalesce(json_extract(u.details,'$.posted'),0) DESC, u.title COLLATE NOCASE, u.id
       LIMIT :limit OFFSET :offset`,
     )

@@ -54,7 +54,11 @@ it('records every scanned posting once per source with the first filter each one
     { title: 'Backend Engineer', outcome: 'matched', detail: null },
     { title: 'Product Designer', outcome: 'role', detail: 'Title has none of Backend' },
     { title: 'Backend Engineer', outcome: 'excluded', detail: 'Mentions crypto' },
-    { title: 'Backend Developer', outcome: 'location', detail: 'Not open to Argentina' },
+    {
+      title: 'Backend Developer',
+      outcome: 'location',
+      detail: 'Not open to Argentina (Germany)',
+    },
     { title: 'Senior Backend Engineer', outcome: 'seniority', detail: 'Senior' },
     {
       title: 'Backend Engineer',

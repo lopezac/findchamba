@@ -209,7 +209,7 @@ export default function Home() {
       return ready
         ? [
             'Run your first search',
-            'Enter your target roles, adjust the filters, then select Search jobs.',
+            'Enter target roles or technologies, adjust the filters, then select Search jobs.',
           ]
         : ['Find your next role', 'Add your country to your profile to start searching.']
     if (busy) return ['Searching job boards…', 'Results will appear as each source responds.']

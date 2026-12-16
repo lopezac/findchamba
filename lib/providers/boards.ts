@@ -103,11 +103,17 @@ export const boards: Record<BoardCode, Adapter> = {
     interval: 1300,
     reuse: hour,
     pages: 3,
-    queries: keywords,
-    url(q, page) {
-      return new URL(
-        'https://himalayas.app/jobs/api/search?' + new URLSearchParams({ q, sort: 'recent', page }),
-      )
+    // Himalayas returns the same results for every spelling. With a country, it returns only
+    // jobs open there, including worldwide ones.
+    queries: (terms) =>
+      keywords(terms, [' ']).map((q) =>
+        new URLSearchParams(terms.country ? { q, country: terms.country } : { q }).toString(),
+      ),
+    url(query, page) {
+      const params = new URLSearchParams(query)
+      params.set('sort', 'recent')
+      params.set('page', page)
+      return new URL('https://himalayas.app/jobs/api/search?' + params)
     },
     parse(raw, cursor) {
       const { jobs } = z.object({ jobs: z.array(himalaya) }).parse(raw)

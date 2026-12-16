@@ -65,11 +65,14 @@ it('expands role queries and merges only reliable identities', async () => {
   const queries = fetcher.mock.calls.map(([input]) =>
     new URL(String(input)).searchParams.get('query'),
   )
-  expect(queries).toEqual(expect.arrayContaining(['backend', 'back end', 'back-end', null]))
-  expect(fetcher).toHaveBeenCalledTimes(4)
+  // Blank technologies search the profile skills as well.
+  expect(queries).toEqual(
+    expect.arrayContaining(['backend', 'back end', 'back-end', 'python', null]),
+  )
+  expect(fetcher).toHaveBeenCalledTimes(5)
   const state = workspace(db)
   expect(state.runs.map((r) => r.input.name)).toEqual(['Quick search'])
-  expect(state.runs[0].input.criteria.roles).toBe('Backend')
+  expect(state.runs[0].input.criteria).toMatchObject({ roles: 'Backend', technologies: 'Python' })
   expect(state.runs[0].sources.map((s) => s.matched)).toEqual([1, 2])
   expect(state.jobs).toHaveLength(2)
   expect(state.jobs.find((j) => j.links.length === 2)?.results).toHaveLength(1)

@@ -39,6 +39,8 @@ export const him = {
   applicationLink: url + '?utm_source=board',
   companyName: 'Example',
   title: job.jobTitle,
+  // Himalayas lists no restrictions for worldwide jobs.
+  locationRestrictions: [],
 }
 export const gob = {
   id: 'gob',

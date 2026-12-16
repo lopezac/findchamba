@@ -153,7 +153,7 @@ export function Progress({ runs, send, busy, select }: RunProps) {
               </div>
               <p className="mt-2 text-xs">
                 {[
-                  c.roles,
+                  c.roles || 'Any development role',
                   filters.eligible ? p.country : 'Any country',
                   filters.arrangements.join(', ') || 'Any arrangement',
                   filters.levels.join(', ') || 'Any seniority',
@@ -163,7 +163,9 @@ export function Progress({ runs, send, busy, select }: RunProps) {
                       ? `${filters.minYears}+ years required`
                       : '',
                   c.days ? c.days + ' days' : '',
-                  c.technologies,
+                  filters.technologies
+                    ? `${filters.technologies} (at least ${filters.minTechnologies})`
+                    : '',
                   c.exclude ? 'Exclude ' + c.exclude : '',
                   p.skills ? 'Skills ' + p.skills : '',
                   p.languages,

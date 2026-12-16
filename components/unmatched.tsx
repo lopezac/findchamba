@@ -64,7 +64,7 @@ export function Unmatched({ runs, send }: { runs: number[]; send: Send }) {
   const counts = page?.counts ?? {}
   const total = (codes: readonly string[]) =>
     codes.reduce((n, code) => n + (counts[code as keyof typeof counts] ?? 0), 0)
-  const near = missCodes.filter((code) => code !== 'role' && code !== 'closed')
+  const near = missCodes.filter((code) => !['role', 'technology', 'closed'].includes(code))
   const filters: [Filter, string, number][] = [
     ['near', 'Near misses', total(near)],
     ...missCodes

@@ -124,6 +124,14 @@ describe('provider responses', () => {
       posted: 1764600000000,
     })
     expect(adapters.lever.parse([posting], '1', 'acme').next).toBeUndefined()
+    // Some employers write the whole posting in the salary section.
+    const salaryOnly = { ...posting, descriptionPlain: '', lists: [] }
+    const [written] = adapters.lever.parse(
+      [{ ...salaryOnly, salaryDescriptionPlain: 'Node.js and React' }],
+      '1',
+      'acme',
+    ).jobs
+    expect(written.description).toBe('Node.js and React')
   })
   it('skips unlisted Ashby jobs and tells hybrid from remote', () => {
     const job = {
@@ -263,8 +271,11 @@ describe('compound locations', () => {
     ['São Paulo, Brazil', false],
     ['USA, Canada, USA timezones', false],
     ['Remote - Germany', false],
-    ['Little Rock, AR', null],
-    ['Hybrid - San Francisco, New York City', null],
+    ['Little Rock, AR', false],
+    ['Buenos Aires, AR', true],
+    ['Hybrid - San Francisco, New York City', false],
+    ['Sudamérica', true],
+    ['Estados Unidos', false],
     ['Remote', null],
   ])('reads %s', (label, expected) => {
     expect(eligibility('Argentina', [label])).toBe(expected)

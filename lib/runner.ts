@@ -159,7 +159,8 @@ async function searchSource(ctx: Context, code: Code, group: Run[]) {
   for (const run of group) {
     if (!activeSources(run.input.criteria).includes(code)) continue
     const failed: { query: string; error: unknown }[] = []
-    for (const query of adapter.queries(run.input.criteria)) {
+    const terms = { ...run.input.criteria, country: run.input.profile.country }
+    for (const query of adapter.queries(terms)) {
       try {
         let cursor: string | undefined = '1'
         for (let i = 0; i < adapter.pages && cursor; i++) {

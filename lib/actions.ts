@@ -125,13 +125,19 @@ export function act(db: DB, c: Command): Reply {
           const profile = searchProfile(db)
           const { criteria } = c
           if (!validRange(profile.years, criteria)) throw new InputError(rangeMessage)
+          // Blank technologies use the profile skills. The run keeps the ones it used.
+          const technologies = criteria.technologies.trim() || profile.skills
+          if (!criteria.roles.trim() && !technologies.trim())
+            throw new InputError(
+              'Enter target roles or technologies, or add skills to your profile',
+            )
           db.update(profiles).set({ preferences: criteria }).run()
           const careerPages = companyLinks(criteria.sources)
           const sources = activeSources({ ...criteria, careerPages })
           return start(db, {
             name: 'Quick search',
             profile,
-            criteria: { ...criteria, sources, careerPages },
+            criteria: { ...criteria, technologies, sources, careerPages },
           })
         }
         case 'retry': {

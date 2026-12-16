@@ -1,11 +1,17 @@
 import { z } from 'zod'
-import { roleSpelling, split, type arrangements, type Posting } from '../model'
+import { maxTechnologies, roleSpelling, split, type arrangements, type Posting } from '../model'
 
 export const hour = 3600000
 export const day = 24 * hour
 export type Page = { jobs: Posting[]; next?: string }
-/** What a search asks for. Runs saved before career pages have none. */
-export type Terms = { roles: string; careerPages?: string }
+/** What a search asks for. Runs saved before career pages or technologies have none. */
+export type Terms = {
+  roles: string
+  technologies?: string
+  careerPages?: string
+  /** The profile country, for boards that filter by where applicants may live. */
+  country?: string
+}
 export type Adapter = {
   /** Requests for one search: role keywords, career boards or one shared feed (''). */
   queries: (terms: Terms) => string[]
@@ -101,13 +107,22 @@ export function plain(html?: string | null) {
   if (!/<[a-z/!]/i.test(text) && /&lt;\/?[a-z]/i.test(text)) text = decode(text)
   return clean(decode(text.replace(/<[^>]*>/g, ' ')))
 }
-/** Up to three spellings of each role. Overlapping roles share queries. */
-export function keywords({ roles }: Terms) {
+/**
+ * Up to three spellings of each role, then each technology. Overlapping terms share queries.
+ * Boards that ignore spacing and hyphens get one spelling.
+ */
+export function keywords(
+  { roles, technologies }: Terms,
+  spellings: readonly ('' | ' ' | '-')[] = ['', ' ', '-'],
+) {
   const queries = new Set<string>()
   for (const role of split(roles)) {
     // Apply one separator throughout a phrase to bound expansion to three queries.
-    for (const separator of ['', ' ', '-'] as const) queries.add(roleSpelling(role, separator))
+    for (const separator of spellings) queries.add(roleSpelling(role, separator))
   }
+  // Profile skills can stand in for technologies, so bound them like typed ones.
+  for (const technology of split(technologies ?? '').slice(0, maxTechnologies))
+    queries.add(technology.toLowerCase())
   return [...queries]
 }
 /** A work arrangement named in a location or contract label. */

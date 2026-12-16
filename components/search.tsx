@@ -10,7 +10,9 @@ import {
   emptyPreferences,
   experienceLimit,
   levels,
+  maxRequired,
   maxTargetRoles,
+  maxTechnologies,
   providers,
   rangeMessage,
   searchSchema,
@@ -52,6 +54,8 @@ const choose = <T,>(list: T[], values: readonly T[], on: boolean) =>
 const fingerprint = (s: Search) =>
   JSON.stringify([
     s.roles.trim(),
+    s.technologies.trim(),
+    s.minTechnologies,
     s.exclude.trim(),
     s.days,
     s.minYears,
@@ -72,6 +76,7 @@ export function SearchForm({ initial, years, ready, openSettings, send, busy }: 
   const change = (patch: Partial<Search>) => set({ ...search, ...patch })
   const [expanded, expand] = useState(false)
   const active = [
+    search.minTechnologies > 1,
     search.arrangements.length,
     search.levels.length,
     search.minYears !== null || search.maxYears !== null,
@@ -119,10 +124,17 @@ export function SearchForm({ initial, years, ready, openSettings, send, busy }: 
         <label className="search-field">
           <span>Target roles</span>
           <Input
-            required
-            placeholder={`e.g. Frontend, Backend (up to ${maxTargetRoles})`}
+            placeholder={`Optional, e.g. Frontend, Backend (up to ${maxTargetRoles})`}
             value={search.roles}
             onChange={(e) => change({ roles: e.target.value })}
+          />
+        </label>
+        <label className="search-field">
+          <span>Technologies</span>
+          <Input
+            placeholder={`Blank uses your profile skills (up to ${maxTechnologies})`}
+            value={search.technologies}
+            onChange={(e) => change({ technologies: e.target.value })}
           />
         </label>
         <Button
@@ -168,6 +180,7 @@ export function SearchForm({ initial, years, ready, openSettings, send, busy }: 
                   ...defaults,
                   ...emptyPreferences,
                   roles: search.roles,
+                  technologies: search.technologies,
                 })
                 setError('')
               }}
@@ -184,6 +197,18 @@ export function SearchForm({ initial, years, ready, openSettings, send, busy }: 
               <X />
             </Button>
           </div>
+          <label>
+            Technologies to match
+            <Input
+              type="number"
+              min={1}
+              max={maxRequired}
+              required
+              value={search.minTechnologies}
+              onChange={(e) => change({ minTechnologies: Number(e.target.value) || 1 })}
+            />
+            <small>A job must mention at least this many of your technologies.</small>
+          </label>
           <fieldset>
             <legend>
               Work arrangement

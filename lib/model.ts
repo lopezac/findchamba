@@ -153,11 +153,19 @@ export const profileSchema = z.object({
 })
 const bound = z.int().min(0).max(100).nullable()
 export const maxTargetRoles = 6
+export const maxTechnologies = 10
+export const maxRequired = 5
 export const preferencesSchema = z.object({
-  roles: required('Target role').refine((v) => {
-    const count = split(v).length
-    return count > 0 && count <= maxTargetRoles
-  }, `Enter 1 to ${maxTargetRoles} target roles`),
+  roles: words.refine(
+    (v) => split(v).length <= maxTargetRoles,
+    `Enter up to ${maxTargetRoles} target roles`,
+  ),
+  technologies: words.refine(
+    (v) => split(v).length <= maxTechnologies,
+    `Enter up to ${maxTechnologies} technologies`,
+  ),
+  // How many of the technologies a job must mention.
+  minTechnologies: z.int().min(1).max(maxRequired),
   exclude: words,
   arrangements: z
     .array(z.enum(arrangements))
@@ -197,10 +205,21 @@ export type Criteria = z.infer<typeof criteriaSchema>
 // Discover sends target roles and every filter together and keeps them for the next search.
 export const searchSchema = z
   .object({ ...criteriaSchema.shape, ...preferencesSchema.shape })
+  .refine(
+    (search) =>
+      !split(search.technologies).length ||
+      search.minTechnologies <= split(search.technologies).length,
+    {
+      message: 'Enter at least as many technologies as a job must mention',
+      path: ['technologies'],
+    },
+  )
   .refine((search) => validRange(null, search), { message: rangeMessage, path: ['maxYears'] })
 export type Search = z.infer<typeof searchSchema>
 export const emptyPreferences: Preferences = {
   roles: '',
+  technologies: '',
+  minTechnologies: 1,
   exclude: '',
   arrangements: [],
   levels: [],
@@ -221,9 +240,14 @@ type LegacyPreferences = SingleArrangement & {
   eligible: boolean
   experience: boolean
 }
-// Run snapshots retain the career boards used at search time and any legacy technology filter.
-export type StoredPreferences = Criteria & { technologies?: string; careerPages?: string } & (
-    Preferences | (Omit<Preferences, 'arrangements'> & SingleArrangement) | LegacyPreferences
+// Run snapshots retain the career boards used at search time. Searches before technologies
+// returned may lack them, and older ones may carry a filter that required any one technology.
+type TechnologyOptional = Partial<Pick<Preferences, 'technologies' | 'minTechnologies'>>
+export type StoredPreferences = Criteria & { careerPages?: string } & TechnologyOptional &
+  (
+    | Omit<Preferences, 'technologies' | 'minTechnologies'>
+    | (Omit<Preferences, 'arrangements' | 'technologies' | 'minTechnologies'> & SingleArrangement)
+    | LegacyPreferences
   )
 function selectedArrangements(input: StoredPreferences): Preferences['arrangements'] {
   if ('arrangements' in input) return input.arrangements
@@ -232,11 +256,13 @@ function selectedArrangements(input: StoredPreferences): Preferences['arrangemen
 // Target roles stay blank until the first search.
 const storedPreferences = preferencesSchema.extend({
   roles: z.string(),
+  technologies: z.string().default(''),
+  minTechnologies: preferencesSchema.shape.minTechnologies.default(1),
 })
 export function readPreferences(input: StoredPreferences): Preferences {
   const arrangements = selectedArrangements(input)
   if ('levels' in input) return storedPreferences.parse({ ...input, arrangements })
-  const { roles, exclude, level } = input
+  const { roles, exclude, level, technologies = '', minTechnologies = 1 } = input
   const selected: Preferences['levels'] =
     level === 'Any'
       ? []
@@ -245,7 +271,15 @@ export function readPreferences(input: StoredPreferences): Preferences {
         : level === 'Mid-level'
           ? ['Mid-level', 'Semi-senior']
           : [level]
-  return { ...emptyPreferences, roles, exclude, arrangements, levels: selected }
+  return {
+    ...emptyPreferences,
+    roles,
+    technologies,
+    minTechnologies,
+    exclude,
+    arrangements,
+    levels: selected,
+  }
 }
 export type Snapshot = { name: string; profile: Profile; criteria: StoredPreferences }
 export function runFilters({ profile, criteria }: Snapshot) {
@@ -257,6 +291,8 @@ export function runFilters({ profile, criteria }: Snapshot) {
     }
   return {
     ...criteria,
+    technologies: criteria.technologies ?? '',
+    minTechnologies: criteria.minTechnologies ?? 1,
     arrangements: selectedArrangements(criteria),
     eligible: true,
     maxYears: experienceLimit(profile.years, criteria.maxYears),
@@ -312,12 +348,12 @@ export const misses = {
   closed: 'Closed',
   role: 'Title',
   excluded: 'Excluded words',
+  technology: 'Technologies',
   location: 'Location',
   arrangement: 'Work arrangement',
   seniority: 'Seniority',
   age: 'Posting age',
   experience: 'Experience',
-  technology: 'Technologies',
 } as const
 export type Miss = keyof typeof misses
 export type Outcome = 'matched' | Miss
