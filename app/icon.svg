@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">
-  <rect width="40" height="40" rx="11" fill="#202126"/>
+  <rect width="40" height="40" rx="11" fill="#086949"/>
   <g transform="rotate(40 20 20)" fill="#fff">
     <path fill-rule="evenodd" d="M14 4Q14 2.8 15.4 2.8H24.6Q26 2.8 26 4V7A6 6 0 0 1 14 7ZM17 5.8V7A3 3 0 0 0 23 7V5.8Z"/>
     <path d="M18.25 11h3.5v14h-3.5zM11.5 22Q11.5 21 12.5 21H27.5Q28.5 21 28.5 22V27Q28.5 33 20 37.5Q11.5 33 11.5 27Z"/>
-    <path d="M15 24.5V27Q15 29 17 30.5" fill="none" stroke="#202126" stroke-width="1.7" stroke-linecap="round"/>
+    <path d="M15 24.5V27Q15 29 17 30.5" fill="none" stroke="#086949" stroke-width="1.7" stroke-linecap="round"/>
   </g>
 </svg>

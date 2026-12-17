@@ -1,20 +1,9 @@
 import { z } from 'zod'
-import { maxTechnologies, roleSpelling, split, type arrangements, type Posting } from '../model'
+import { type Posting } from '../model'
 
 export const hour = 3600000
-export const day = 24 * hour
-export type Page = { jobs: Posting[]; next?: string }
-/** What a search asks for. Runs saved before career pages or technologies have none. */
-export type Terms = {
-  roles: string
-  technologies?: string
-  careerPages?: string
-  /** The profile country, for boards that filter by where applicants may live. */
-  country?: string
-}
+export type Page = { jobs: Posting[]; next?: string; partial?: boolean }
 export type Adapter = {
-  /** Requests for one search: role keywords, career boards or one shared feed (''). */
-  queries: (terms: Terms) => string[]
   url: (query: string, cursor: string) => URL
   /** HTML adapters receive bounded text instead of decoded JSON. */
   html?: boolean
@@ -31,12 +20,7 @@ export type Adapter = {
 
 export const value = z.string().trim().min(1)
 export const id = z.union([value, z.number()]).nullish()
-export const list = z.array(z.string()).nullish()
 export const description = z.string().nullish()
-export const epoch = z
-  .number()
-  .nullish()
-  .transform((n) => (n ? n * 1000 : undefined))
 // Times without an offset are UTC.
 export const date = z
   .string()
@@ -99,36 +83,29 @@ function decode(text: string) {
 }
 /** Collapses whitespace and bounds the size of a text for matching and display. */
 export const clean = (text?: string | null) =>
-  (text ?? '').replace(/\s+/g, ' ').trim().slice(0, maxText)
+  (text ?? '')
+    .replace(/[^\S\n]+/g, ' ')
+    .replace(/ *\n+ */g, '\n')
+    .trim()
+    .slice(0, maxText)
 /** Plain text from remote HTML, which is never rendered. */
 export function plain(html?: string | null) {
   let text = html ?? ''
   // Greenhouse escapes its HTML once more.
   if (!/<[a-z/!]/i.test(text) && /&lt;\/?[a-z]/i.test(text)) text = decode(text)
-  return clean(decode(text.replace(/<[^>]*>/g, ' ')))
-}
-/**
- * Up to three spellings of each role, then each technology. Overlapping terms share queries.
- * Boards that ignore spacing and hyphens get one spelling.
- */
-export function keywords(
-  { roles, technologies }: Terms,
-  spellings: readonly ('' | ' ' | '-')[] = ['', ' ', '-'],
-) {
-  const queries = new Set<string>()
-  for (const role of split(roles)) {
-    // Apply one separator throughout a phrase to bound expansion to three queries.
-    for (const separator of spellings) queries.add(roleSpelling(role, separator))
-  }
-  // Profile skills can stand in for technologies, so bound them like typed ones.
-  for (const technology of split(technologies ?? '').slice(0, maxTechnologies))
-    queries.add(technology.toLowerCase())
-  return [...queries]
+  return clean(
+    decode(
+      text
+        .replace(/<(?:br\b[^>]*|\/(?:p|div|li|h[1-6]))>/gi, '\n')
+        .replace(/<li\b[^>]*>/gi, '\n• ')
+        .replace(/<[^>]*>/g, ' '),
+    ),
+  )
 }
 /** A work arrangement named in a location or contract label. */
 export function arrangementIn(
   ...labels: (string | null | undefined)[]
-): (typeof arrangements)[number] | undefined {
+): Posting['arrangement'] | undefined {
   const text = labels.join(' ')
   if (/\bhybrid\b/i.test(text)) return 'Hybrid'
   if (/\bremote\b/i.test(text)) return 'Remote'

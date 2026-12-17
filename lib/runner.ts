@@ -1,21 +1,22 @@
 import { setTimeout as sleep } from 'node:timers/promises'
-import { eq } from 'drizzle-orm'
 import { ZodError } from 'zod'
-import { cancel } from './actions'
-import { recordPage, type Run } from './catalog'
-import { expire, type DB } from './db'
-import { activeSources, codes, isCareer, providerId, type Code, InputError } from './model'
-import { adapters, type Page } from './providers'
-import { runs } from './tables'
-
+import { recordBatch } from './catalog'
+import type { DB } from './db'
+import { companies } from './companies'
+import {
+  boardKey,
+  careerCodes,
+  careerLink,
+  type CareerCode,
+  type Company,
+  InputError,
+} from './model'
+import { careers as adapters } from './providers/careers'
+import type { Page } from './providers/shared'
 type Cached = { page: Page; seen: number }
 type Gate = { retry_after: number; next_request: number }
-type Context = { db: DB; request: typeof fetch; signal: AbortSignal }
-class RateLimit extends Error {
-  constructor(public until: number) {
-    super('Provider rate limit reached')
-  }
-}
+type Context = { db: DB; request: typeof fetch }
+const rateLimit = () => new InputError('Provider rate limit reached')
 
 async function readHtml(response: Response) {
   if (!response.body) throw new InputError('Empty provider response')
@@ -36,49 +37,43 @@ async function readHtml(response: Response) {
 }
 
 async function pageFor(
-  { db, signal, request }: Context,
-  code: Code,
+  { db, request }: Context,
+  code: CareerCode,
   query: string,
   cursor: string,
 ): Promise<Cached> {
   const adapter = adapters[code],
-    id = providerId(code),
     url = adapter.url(query, cursor)
   const conn = db.$client
   const cached = conn
     .prepare(
-      'SELECT fetched_at,page FROM page_cache WHERE provider_id=? AND query=? AND expires_at>?',
+      'SELECT fetched AS fetched_at,page FROM page_cache WHERE provider=? AND url=? AND expires>?',
     )
-    .get(id, url.href, Date.now()) as { fetched_at: number; page: string } | undefined
+    .get(code, url.href, Date.now()) as { fetched_at: number; page: string } | undefined
   if (cached) return { page: JSON.parse(cached.page), seen: cached.fetched_at }
   const gate = conn
-    .prepare('SELECT retry_after,next_request FROM provider WHERE id=?')
-    .get(id) as Gate
-  if (gate.retry_after > Date.now()) throw new RateLimit(gate.retry_after)
-  await sleep(
-    Math.max(0, gate.next_request - Date.now()) + Math.floor(Math.random() * 100),
-    undefined,
-    { signal },
-  )
-  signal.throwIfAborted()
+    .prepare('SELECT retry_after,next_request FROM provider WHERE code=?')
+    .get(code) as Gate
+  if (gate.retry_after > Date.now()) throw rateLimit()
+  await sleep(Math.max(0, gate.next_request - Date.now()) + Math.floor(Math.random() * 100))
   const seen = Date.now()
-  conn.prepare('UPDATE provider SET next_request=? WHERE id=?').run(seen + adapter.interval, id)
-  const timeout = AbortSignal.timeout(10000)
+  conn.prepare('UPDATE provider SET next_request=? WHERE code=?').run(seen + adapter.interval, code)
+  const timeout = AbortSignal.timeout(20000)
   const response = await request(url, {
     cache: 'no-store',
     redirect: adapter.redirectCursor ? 'manual' : 'error',
     headers: { Accept: adapter.html ? 'text/html' : 'application/json' },
-    signal: AbortSignal.any([signal, timeout]),
+    signal: timeout,
   })
   if (response.status === 429 || (!response.ok && response.headers.has('Retry-After'))) {
     const retry = response.headers.get('Retry-After')?.trim()
     const now = Date.now()
     const time = retry && /^\d+$/.test(retry) ? now + Number(retry) * 1000 : Date.parse(retry ?? '')
     const until = Math.max(now + 1000, time || now + 60000) + Math.floor(Math.random() * 1000)
-    conn.prepare('UPDATE provider SET retry_after=? WHERE id=?').run(until, id)
-    throw new RateLimit(until)
+    conn.prepare('UPDATE provider SET retry_after=? WHERE code=?').run(until, code)
+    throw rateLimit()
   }
-  if (response.status === 404 && isCareer(code)) throw new InputError('Career page not found')
+  if (response.status === 404) throw new InputError('Career page not found')
   let page: Page
   if (!response.ok) {
     const location = response.headers.get('location')
@@ -92,8 +87,7 @@ async function pageFor(
     const raw = adapter.html ? await readHtml(response) : await response.json()
     page = adapter.parse(raw, cursor, query)
   }
-  signal.throwIfAborted()
-  // A portal can still advertise expired jobs. Pass them to recordPage for cleanup,
+  // A portal can still advertise expired jobs. Record them for review,
   // but keep only current listings in the reusable copy.
   const now = Date.now()
   const jobs = page.jobs.filter((job) => (job.expires ?? Infinity) > now)
@@ -101,136 +95,114 @@ async function pageFor(
   if (expires > Date.now())
     conn
       .prepare('INSERT OR REPLACE INTO page_cache VALUES(?,?,?,?,?)')
-      .run(id, url.href, seen, expires, JSON.stringify({ ...page, jobs }))
+      .run(code, url.href, seen, expires, JSON.stringify({ ...page, jobs }))
   return { page, seen }
 }
 
-function finish(db: DB, run: Run, id: number, error?: unknown, boards: string[] = []) {
-  const reason =
-    error instanceof RateLimit || error instanceof InputError
-      ? error.message
-      : error instanceof ZodError || error instanceof SyntaxError
-        ? 'Unusable provider response'
-        : error instanceof Error && error.name === 'TimeoutError'
-          ? 'Request timed out'
-          : 'Could not load source'
-  const message = boards.length
-    ? `${reason} (${boards[0]}${boards.length > 1 ? ` and ${boards.length - 1} more` : ''})`
-    : reason
-  db.$client
+export function start(db: DB) {
+  const conn = db.$client
+  conn.prepare('DELETE FROM page_cache WHERE expires<=?').run(Date.now())
+  const result = conn.prepare('INSERT OR IGNORE INTO refresh(started) VALUES (?)').run(Date.now())
+  return result.changes ? Number(result.lastInsertRowid) : null
+}
+
+async function syncBoard(ctx: Context, run: number, company: Company) {
+  const { provider, board } = company
+  const adapter = adapters[provider]
+  const key = boardKey(company)
+  const conn = ctx.db.$client
+  let cursor: string | undefined = '1',
+    partial = false,
+    checked = Infinity,
+    error: string | null = null
+  try {
+    for (let n = 0; cursor && n < adapter.pages; n++) {
+      const cached: Cached = await pageFor(ctx, provider, board, cursor)
+      checked = Math.min(checked, cached.seen)
+      const { jobs, next } = cached.page
+      partial ||= !!cached.page.partial
+      for (let i = 0; i < jobs.length; i += 20) {
+        recordBatch(ctx.db, run, company, jobs.slice(i, i + 20), cached.seen)
+        await sleep(0)
+      }
+      cursor = next
+    }
+    partial ||= !!cursor
+  } catch (e) {
+    error =
+      e instanceof InputError
+        ? e.message
+        : e instanceof SyntaxError || e instanceof ZodError
+          ? 'Unusable provider response'
+          : e instanceof Error && e.name === 'TimeoutError'
+            ? 'Request timed out'
+            : 'Could not refresh board'
+  }
+  conn
     .transaction(() => {
-      const update = db.$client.prepare(
-        "UPDATE run_source SET status=?,error=?,retry_after=? WHERE run_id=? AND provider_id=? AND status='running'",
-      )
-      if (
-        !update.run(
-          error ? 'failed' : 'completed',
-          error ? message : null,
-          error instanceof RateLimit ? error.until : null,
-          run.id,
-          id,
-        ).changes
-      )
-        return
-      const states = db.$client
-        .prepare('SELECT status FROM run_source WHERE run_id=?')
-        .pluck()
-        .all(run.id)
-      if (states.includes('running')) return
-      const outcome = states.includes('failed')
-        ? states.includes('completed')
-          ? 'partial'
-          : 'failed'
-        : 'completed'
-      db.$client
+      // Absence only means withdrawal after a successful, exhaustive scan.
+      if (!error && !partial)
+        conn.prepare('UPDATE listing SET active=0 WHERE board=? AND refresh_id<>?').run(key, run)
+      conn
         .prepare(
-          "UPDATE search_run SET outcome=?,finished_at=max(started_at,?) WHERE id=? AND outcome='running'",
+          `INSERT INTO board_status VALUES (?,?,?,?,?) ON CONFLICT(board) DO UPDATE SET
+      refresh_id=excluded.refresh_id,checked=coalesce(excluded.checked,board_status.checked),
+      error=excluded.error,partial=excluded.partial`,
         )
-        .run(outcome, Date.now(), run.id)
+        .run(key, run, error ? null : checked, error, Number(partial))
     })
     .immediate()
 }
 
-async function searchSource(ctx: Context, code: Code, group: Run[]) {
-  const adapter = adapters[code],
-    id = providerId(code)
-  // Share even empty or failed requests within a batch. Only successes persist.
-  const fetched = new Map<string, Promise<Cached>>()
-  for (const run of group) {
-    if (!activeSources(run.input.criteria).includes(code)) continue
-    const failed: { query: string; error: unknown }[] = []
-    const terms = { ...run.input.criteria, country: run.input.profile.country }
-    for (const query of adapter.queries(terms)) {
-      try {
-        let cursor: string | undefined = '1'
-        for (let i = 0; i < adapter.pages && cursor; i++) {
-          ctx.signal.throwIfAborted()
-          const key: string = adapter.url(query, cursor).href
-          if (!fetched.has(key)) fetched.set(key, pageFor(ctx, code, query, cursor))
-          const cached: Cached = await fetched.get(key)!
-          ctx.signal.throwIfAborted()
-          recordPage(ctx.db, run, id, cached.page.jobs, cached.seen)
-          cursor = cached.page.next
-        }
-      } catch (error) {
-        if (ctx.signal.aborted) return
-        failed.push({ query, error })
-        // Career boards are independent, so one missing board must not hide the others.
-        if (error instanceof RateLimit || !isCareer(code)) break
-      }
-    }
-    // A rate limit applies to the whole provider, other failures to the boards that had them.
-    const error = failed[0]?.error
-    const boards = isCareer(code) && !(error instanceof RateLimit) ? failed.map((f) => f.query) : []
-    finish(ctx.db, run, id, error, boards)
-  }
+export async function execute(db: DB, run: number, request = fetch, directory = companies) {
+  const ctx = { db, request }
+  const results = await Promise.allSettled(
+    careerCodes.map(async (code) => {
+      for (const c of directory) if (c.provider === code) await syncBoard(ctx, run, c)
+    }),
+  )
+  db.$client
+    .prepare('UPDATE refresh SET finished=?, interrupted=? WHERE id=?')
+    .run(Date.now(), Number(results.some((r) => r.status === 'rejected')), run)
 }
 
-const active = new Map<string, AbortController>()
-// Closing the tab between creation and execution must not strand a running batch.
-export function watchStart(db: DB, batch: string) {
-  setTimeout(() => {
-    if (!active.has(batch)) cancel(db, batch)
-  }, 30000).unref()
+export function progress(db: DB) {
+  const row = db.$client
+    .prepare(
+      `SELECT r.id,r.finished,r.started,r.interrupted,count(b.board) AS done,count(b.error) AS failed,
+    coalesce(sum(b.partial),0) AS partial, max(b.checked) AS checked
+    FROM refresh r LEFT JOIN board_status b ON b.refresh_id=r.id WHERE r.id=(SELECT max(id) FROM refresh)
+    GROUP BY r.id`,
+    )
+    .get() as
+    | {
+        id: number
+        finished: number | null
+        started: number
+        interrupted: number
+        done: number
+        failed: number
+        partial: number
+        checked: number | null
+      }
+    | undefined
+  return { run: row ?? null, total: companies.length }
 }
-const queues = new Map<Code, Promise<void>>()
-export function stop(db: DB, batch: string) {
-  active.get(batch)?.abort()
-  cancel(db, batch)
+export type Progress = ReturnType<typeof progress>
+export function sources(db: DB) {
+  const rows = db.$client.prepare('SELECT board,checked,error,partial FROM board_status').all() as {
+    board: string
+    checked: number | null
+    error: string | null
+    partial: number
+  }[]
+  const byBoard = new Map(rows.map((row) => [row.board, row]))
+  return companies.map((c) => ({
+    ...c,
+    key: boardKey(c),
+    url: careerLink(c),
+    endpoint: adapters[c.provider].url(c.board, '1').href,
+    status: byBoard.get(boardKey(c)),
+  }))
 }
-export async function execute(db: DB, batch: string, request = fetch, disconnect?: AbortSignal) {
-  if (active.has(batch)) return
-  const group = db
-    .select()
-    .from(runs)
-    .where(eq(runs.batch, batch))
-    .orderBy(runs.id)
-    .all()
-    .filter((run) => run.outcome === 'running')
-  if (!group.length) return
-  const controller = new AbortController()
-  active.set(batch, controller)
-  const signal = disconnect ? AbortSignal.any([controller.signal, disconnect]) : controller.signal
-  const interrupted = () => cancel(db, batch)
-  signal.addEventListener('abort', interrupted, { once: true })
-  try {
-    expire(db)
-    const tasks = codes
-      .filter((code) => group.some((r) => activeSources(r.input.criteria).includes(code)))
-      .map((code) => {
-        const task = (queues.get(code) ?? Promise.resolve()).then(() =>
-          searchSource({ db, request, signal }, code, group),
-        )
-        queues.set(
-          code,
-          task.catch(() => {}),
-        )
-        return task
-      })
-    await Promise.all(tasks)
-  } finally {
-    signal.removeEventListener('abort', interrupted)
-    active.delete(batch)
-    cancel(db, batch)
-  }
-}
+export type Source = ReturnType<typeof sources>[number]

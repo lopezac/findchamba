@@ -1,149 +1,113 @@
 import { expect, it, vi } from 'vitest'
-import { act } from '../lib/actions'
+import { temporary } from './helpers'
+import { start, execute, progress } from '../lib/runner'
+import { detail, review } from '../lib/catalog'
+import { browse } from '../lib/browse'
+import { defaults, type Filters } from '../lib/filters'
 import { openDatabase } from '../lib/db'
-import { codes, type Code } from '../lib/model'
-import { adapters } from '../lib/providers'
-import { execute } from '../lib/runner'
-import { workspace } from '../lib/workspace'
-import {
+import { type Company } from '../lib/model'
+const directory: Company[] = [{ name: 'Example', provider: 'greenhouse', board: 'example' }]
+const job = {
+  id: 1,
+  title: 'Junior Backend Developer',
+  location: { name: 'Argentina' },
+  absolute_url: 'https://example.org/jobs/1?utm_source=original',
+  content: 'TypeScript',
+}
+const jobs = [
   job,
-  him,
-  gob,
-  samples,
-  empty,
-  careerPages,
-  temporary,
-  start,
-  profile,
-  search,
-  run,
-  url,
-} from './helpers'
-
-it('counts distinct matches across a restart, keeps original discovery, and admits only C next', async () => {
+  { ...job, id: 2, title: 'Full Stack Developer', absolute_url: 'https://example.org/jobs/2' },
+  { ...job, id: 3, title: 'Sales Director', absolute_url: 'https://example.org/jobs/3' },
+]
+it('syncs without filters, reuses pages, and keeps discovery independent of opening or dismissal', async () => {
   const { db, file } = temporary()
-  const b = { ...job, id: 2, url: url + 'b' },
-    c = { ...job, id: 3, url: url + 'c' }
-  await run(db, { jobs: [job, b, job, { ...c, jobTitle: 'Designer' }] })
-  expect(workspace(db).runs[0]).toMatchObject({
-    matched: 2,
-    fresh: 2,
-    outcome: 'completed',
-    sources: [{ scanned: 4, matched: 2, fresh: 2 }],
-  })
+  const fetcher = vi.fn(async () => Response.json({ jobs }))
+  const run = start(db)!
+  expect(start(db)).toBeNull()
+  await execute(db, run, fetcher, directory)
+  const query = (f: Partial<Filters>) => browse(db, { ...defaults, ...f }, 0, 0)
+  expect(query({}).total).toBe(2)
+  const filter = {
+    level: ['Entry', 'Junior'],
+    role: ['Backend', 'Full-stack', 'Software Engineering'],
+  }
+  const results = query(filter)
+  expect(results.total).toBe(1)
+  expect(results.facets.level.Unknown).toBe(1)
+  expect(query({ ...filter, level: ['Junior', 'Unknown'] }).total).toBe(2)
+  expect(query({ role: ['Unrelated'] }).total).toBe(1)
+  expect(query({ country: 'DE' }).total).toBe(0)
+  const { id, discovered } = results.items[0]
+  review(db, id, 'open')
+  review(db, id, 'dismiss')
+  expect(query({ view: 'hidden' }).total).toBe(1)
+  await execute(db, start(db)!, fetcher, directory)
+  expect(fetcher).toHaveBeenCalledTimes(1)
   db.$client.close()
   const reopened = openDatabase(file)
   try {
-    const batch = start(reopened)
-    const fetcher = vi.fn<typeof fetch>()
-    await execute(reopened, batch, fetcher)
-    expect(fetcher).not.toHaveBeenCalled()
-    reopened.$client.exec('DELETE FROM page_cache; UPDATE provider SET next_request=0')
-    await run(reopened, { jobs: [c, b, job] })
-    const state = workspace(reopened)
-    expect(state.jobs).toHaveLength(3)
-    expect(state.runs.map((r) => [r.matched, r.fresh])).toEqual([
-      [3, 1],
-      [2, 0],
-      [2, 2],
-    ])
-    expect(state.jobs.every((j) => !j.viewed && !j.attempts.length)).toBe(true)
+    expect(detail(reopened, id)).toMatchObject({
+      opened: true,
+      dismissed: true,
+      discovered,
+      sources: [{ url: job.absolute_url }],
+    })
   } finally {
     reopened.$client.close()
   }
 })
-it('expands role queries and merges only reliable identities', async () => {
+
+it('keeps previous results on rate limits and retires absent listings only on a complete response', async () => {
   const { db } = temporary()
-  act(db, { type: 'profile', profile })
-  const fetcher = vi.fn<typeof fetch>(async (input) =>
-    String(input).includes('getonbrd')
-      ? Response.json({ data: [gob] })
-      : Response.json({ jobs: [job, { ...job, id: 2, url: url + 'different' }] }),
-  )
-  const sources: Code[] = ['jobicy', 'getonboard']
-  await execute(db, act(db, { type: 'adhoc', criteria: { ...search, sources } }).batch!, fetcher)
-  const queries = fetcher.mock.calls.map(([input]) =>
-    new URL(String(input)).searchParams.get('query'),
-  )
-  // Blank technologies search the profile skills as well.
-  expect(queries).toEqual(
-    expect.arrayContaining(['backend', 'back end', 'back-end', 'python', null]),
-  )
-  expect(fetcher).toHaveBeenCalledTimes(5)
-  const state = workspace(db)
-  expect(state.runs.map((r) => r.input.name)).toEqual(['Quick search'])
-  expect(state.runs[0].input.criteria).toMatchObject({ roles: 'Backend', technologies: 'Python' })
-  expect(state.runs[0].sources.map((s) => s.matched)).toEqual([1, 2])
-  expect(state.jobs).toHaveLength(2)
-  expect(state.jobs.find((j) => j.links.length === 2)?.results).toHaveLength(1)
-  expect(state.runs[0].fresh).toBe(2)
-  expect(state.jobs.flatMap((j) => j.results).filter((r) => r.fresh)).toHaveLength(2)
+  const sync = (response: Response) => execute(db, start(db)!, async () => response, directory)
+  await sync(Response.json({ jobs }))
+  db.$client.exec('DELETE FROM page_cache;UPDATE provider SET next_request=0')
+  await sync(new Response('', { status: 429, headers: { 'Retry-After': '30' } }))
+  expect(progress(db).run?.failed).toBe(1)
+  expect(browse(db, defaults, 0, 0).total).toBe(2)
+  const blocked = vi.fn()
+  await execute(db, start(db)!, blocked, directory)
+  expect(blocked).not.toHaveBeenCalled()
+  db.$client.exec('UPDATE provider SET next_request=0,retry_after=0')
+  await sync(Response.json({ jobs: [] }))
+  expect(browse(db, defaults, 0, 0).total).toBe(0)
+  expect(detail(db, 1)?.sources[0].active).toBe(false)
 })
-it('persists rate limits, retries failed sources only, and leaves other results usable', async () => {
+
+it('counts new vacancies once across boards and never combines their separate filter evidence', async () => {
   const { db } = temporary()
-  const fetcher = vi.fn<typeof fetch>(async (input) =>
-    String(input).includes('jobicy')
-      ? Response.json({ jobs: [job] })
-      : new Response(null, { status: 429, headers: { 'Retry-After': '300' } }),
+  const boards: Company[] = [...directory, { name: 'Example', board: 'example', provider: 'ashby' }]
+  await execute(db, start(db)!, async () => Response.json({ jobs: [] }), boards)
+  db.$client.exec(
+    'DELETE FROM page_cache;UPDATE provider SET next_request=0;UPDATE refresh SET finished=10',
   )
-  await execute(db, start(db, ['jobicy', 'himalayas']), fetcher)
-  const retry = () => act(db, { type: 'retry', id: 1 }).batch!
-  await execute(db, retry(), fetcher)
-  expect(fetcher).toHaveBeenCalledTimes(2)
-  expect(
-    workspace(db).runs.map((r) => [r.outcome, r.matched, r.input.criteria.sources.length]),
-  ).toEqual([
-    ['failed', 0, 1],
-    ['partial', 1, 2],
-  ])
-  const time = workspace(db).runs[0].sources[0].retry!
-  expect(time).toBeGreaterThan(Date.now() + 295000)
-  vi.useFakeTimers({ toFake: ['Date'] })
-  try {
-    vi.setSystemTime(time + 1)
-    await execute(db, retry(), async () => Response.json({ jobs: [] }))
-    expect(workspace(db).runs[0].outcome).toBe('completed')
-  } finally {
-    vi.useRealTimers()
+  const other = {
+    id: 'alt',
+    title: 'Senior Frontend Engineer',
+    jobUrl: 'https://example.org/jobs/1',
   }
-})
-it('limits pagination and keeps a successful empty source separate from failures', async () => {
-  const { db } = temporary()
-  let pages = 0
-  await execute(db, start(db, ['himalayas', 'getonboard', 'jobicy']), async (input) => {
-    if (String(input).includes('himalayas')) throw new DOMException('Timeout', 'TimeoutError')
-    if (String(input).includes('getonbrd')) return Response.json({ data: [] })
-    return Response.json({ jobs: [], nextCursor: 'cursor' + ++pages })
-  })
-  expect(pages).toBe(adapters.jobicy.pages)
-  expect(workspace(db).runs[0]).toMatchObject({
-    outcome: 'partial',
-    matched: 0,
-    sources: [{ error: 'Request timed out' }, { status: 'completed' }, { status: 'completed' }],
-  })
-})
-it.each(codes)('checks valid, empty, malformed and throttled %s responses', async (code) => {
-  const { db } = temporary()
-  const adapter = adapters[code]
-  expect(adapter.parse(samples[code], '1', 'example').jobs[0].title).toBe(job.jobTitle)
-  expect(adapter.parse(empty[code], '1', 'example').jobs).toEqual([])
-  expect(() => adapter.parse({ jobs: [{}], data: [{}] }, '1', 'example')).toThrow()
   await execute(
     db,
-    start(db, [code], 'Backend', careerPages),
-    async () => new Response(null, { status: 429 }),
+    start(db)!,
+    async (url) => Response.json({ jobs: [String(url).includes('ashby') ? other : job] }),
+    boards,
   )
-  expect(workspace(db).runs[0]).toMatchObject({
-    outcome: 'failed',
-    sources: [{ error: 'Provider rate limit reached' }],
-  })
+  const results = browse(db, defaults, 20, 0)
+  expect(results).toMatchObject({ total: 1, fresh: 1 })
+  expect(detail(db, results.items[0].id)?.sources).toHaveLength(2)
+  expect(browse(db, { ...defaults, role: ['Frontend'], level: ['Junior'] }, 20, 0).total).toBe(0)
 })
-it('refuses unusable responses and leaves the original link intact', async () => {
-  const { db } = temporary()
-  await run(db, { jobs: [{}] })
-  expect(workspace(db).runs[0].outcome).toBe('failed')
-  await execute(db, start(db, ['himalayas'], 'Engineer'), async (input) =>
-    Response.json({ jobs: String(input).endsWith('page=1') ? [him] : [] }),
-  )
-  expect(workspace(db).jobs[0].links[0].url).toBe(him.applicationLink)
+
+it('leaves legacy databases untouched and recovers an interrupted refresh on restart', () => {
+  const { db, file } = temporary()
+  start(db)
+  db.$client.close()
+  const reopened = openDatabase(file)
+  try {
+    expect(progress(reopened).run?.interrupted).toBe(1)
+    reopened.$client.exec('PRAGMA application_id=0;PRAGMA user_version=7')
+  } finally {
+    reopened.$client.close()
+  }
+  expect(() => openDatabase(file)).toThrow('compatible')
 })

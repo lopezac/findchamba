@@ -1,0 +1,32 @@
+{
+  "greenhouse": {
+    "name": "Greenhouse",
+    "method": "JSON API",
+    "boardUrl": "https://boards.greenhouse.io/{board}",
+    "documentation": "https://docs.greenhouse.io/job-board.html"
+  },
+  "lever": {
+    "name": "Lever",
+    "method": "JSON API",
+    "boardUrl": "https://jobs.lever.co/{board}",
+    "documentation": "https://github.com/lever/postings-api"
+  },
+  "ashby": {
+    "name": "Ashby",
+    "method": "JSON API",
+    "boardUrl": "https://jobs.ashbyhq.com/{board}",
+    "documentation": "https://developers.ashbyhq.com/docs/public-job-posting-api"
+  },
+  "workable": {
+    "name": "Workable",
+    "method": "Public JSON endpoint",
+    "boardUrl": "https://apply.workable.com/{board}",
+    "documentation": "https://help.workable.com/hc/en-us/articles/115012771647"
+  },
+  "hiringroom": {
+    "name": "HiringRoom",
+    "method": "HTML scraping and JSON-LD",
+    "boardUrl": "https://{board}.hiringroom.com/jobs",
+    "documentation": "https://intercom.help/hiringroom/es/articles/5056778-potencia-la-marca-empleadora"
+  }
+}

@@ -1,111 +1,34 @@
-import { careerCodes, careerLink, type CareerCode, type CareerPage, type Code } from './model'
+import { z } from 'zod'
+import directory from '../sources/companies.json'
+import { boardKey, careerCodes, careerLink, isBlocked, link, providers } from './model'
 
-// Public career pages for new searches. Started on 2026-12-16 from the company list of
-// the job-radar project (MIT). The same day added employers that job-radar found through
-// Remote Rocketship, and companies from remoteintech/remote-jobs whose boards had development
-// jobs open to Argentina. Boards without current openings stay. Remove boards that disappear.
-const boards: Record<CareerCode, string[]> = {
-  greenhouse: [
-    'airtable',
-    'brave',
-    'canonical',
-    'clara',
-    'cloudflare',
-    'datadog',
-    'futurhealth',
-    'gitlab',
-    'gofasti',
-    'greenhouse',
-    'intercom',
-    'knowbe4',
-    'launchpotato',
-    'lifted',
-    'mercury',
-    'newsweek',
-    'nortal',
-    'payoneer',
-    'praxent',
-    'reltio',
-    'remote',
-    'santex',
-    'securityscorecard',
-    'sezzle',
-    'telnyx54',
-    'turing',
-    'twilio',
-    'upgrade',
-    'vercel',
-    'vtex',
-    'wizeline',
-  ],
-  lever: [
-    'Allata',
-    'bluecoding',
-    'bluelightconsulting',
-    'ciandt',
-    'coderio',
-    'despegar',
-    'kavak',
-    'oowlish',
-    'palantir',
-    'redbee',
-    'TalentusGlobal',
-    'toptal',
-    'yuno',
-  ],
-  ashby: [
-    'andela',
-    'belvo',
-    'buffer',
-    'capchase',
-    'clickup',
-    'close',
-    'deel',
-    'ekumenlabs',
-    'elevenlabs',
-    'langchain',
-    'linear',
-    'lovable',
-    'mural',
-    'n8n',
-    'notion',
-    'nubank',
-    'pasito',
-    'percona',
-    'perplexity',
-    'posthog',
-    'railway',
-    'ramp',
-    'replit',
-    'resend',
-    'revenuecat',
-    'searchapi',
-    'sierra',
-    'silver',
-    'supabase',
-    'truelogic',
-    'vercel',
-    'zapier',
-  ],
-  workable: [
-    'ateliware',
-    'avam',
-    'azumo',
-    'beon',
-    'dacodes-mx',
-    'howdy',
-    'platzi',
-    'workana-premium',
-  ],
-  hiringroom: ['accusys', 'elevva', 'grupost', 'itsmconsulting', 'mindithr'],
+for (const provider of Object.values(providers)) {
+  z.object({
+    name: z.string().min(1),
+    method: z.string().min(1),
+    boardUrl: z.string().includes('{board}'),
+    documentation: link,
+  }).parse(provider)
 }
-export const companyPages: CareerPage[] = careerCodes.flatMap((code) =>
-  boards[code].map((board) => ({ code, board })),
-)
-// Snapshot only the selected boards so a retry can reproduce this run after the list changes.
-export function companyLinks(sources: readonly Code[]) {
-  return companyPages
-    .filter(({ code }) => sources.includes(code))
-    .map(careerLink)
-    .join('\n')
-}
+
+const company = z
+  .strictObject({
+    name: z.string().trim().min(1),
+    provider: z.enum(careerCodes),
+    board: z.string().regex(/^[a-z\d][\w.-]{0,99}$/i),
+  })
+  .refine(
+    (c) =>
+      !isBlocked(c.name) &&
+      !isBlocked(c.board) &&
+      link.safeParse(careerLink(c)).success &&
+      (c.provider !== 'hiringroom' ||
+        /^(?!(?:www|api)$)[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?$/i.test(c.board)),
+    'Invalid or blocked company board',
+  )
+
+export const companyList = z
+  .array(company)
+  .min(1)
+  .refine((rows) => new Set(rows.map(boardKey)).size === rows.length, 'Duplicate company board')
+export const companies = companyList.parse(directory)

@@ -12,16 +12,22 @@
 ## Implementation conventions
 
 - Keep one Next.js application and one npm package. Use typed server-side [adapters](lib/providers/README.md), Zod at input boundaries and Drizzle with versioned SQL migrations. Keep provider access on demand and test without live traffic.
-- Manage career pages in [companies.ts](lib/companies.ts). When the user asks to add an employer, find and verify its public board, update the list and test the change. Keep link management out of the web app. New searches use the current list and retries use their original boards.
+- Manage career pages in [companies.json](sources/companies.json) through [companies.ts](lib/companies.ts). Follow the [source contribution guide](sources/README.md). Verify the public board and test changes. Keep Sources read-only and refresh only on demand.
 - Merge listings only on reliable vacancy evidence. Keep original application links unchanged. Evaluate each listing independently and treat missing information as unknown.
-- Record first discovery atomically with the first result. Keep it independent of views, dismissal and applications.
-- Bound provider requests and reuse cached pages across searches. Keep every scanned posting, link, fact and match explanation in the local database without expiry. Only the request cache expires. Record why each unmatched posting failed so the user can review it.
+- Record first discovery atomically with the first listing. Keep it independent of views and dismissal.
+- Bound provider requests and reuse cached pages across searches. Keep every scanned posting, link, fact and match explanation in the local database without expiry. Only the request cache expires. Make unclassified and unrelated postings reviewable through the role filter.
 - Keep FindChamba local and usable offline. Do not add a required external service, CLI, agent, automatic applications or scheduling. Review actual usage before prioritizing new providers, statistics, filters or Spanish UI support.
 - Earlier research used the separate `job-radar` project. Preserve its MIT notice if reusing substantial code. Do not copy personal data.
 
+## Local catalog
+
+The Jobs app uses a separate [catalog schema](migrations/001-catalog.sql) in `~/.local/share/findchamba/catalog.sqlite` or the absolute `FINDCHAMBA_CATALOG_DB` override. Never open the previous database as the catalog. The Jobs app has no application tracking.
+
 ## Working with application records
 
-Only make requested changes to the user's local database. Keep every tracking action available in the web app. The [tracking migration](migrations/002-tracking.sql) enforces status transitions, event dates and undo rules for both web and agent updates.
+The following instructions apply only to a separately requested update of a legacy installation. The migration files referenced here belong to that installation.
+
+Only make requested changes to the user's local database. Keep every tracking action available in the web app. The tracking migration (`migrations/002-tracking.sql`) enforces status transitions, event dates and undo rules for both web and agent updates.
 
 - Verify the database path and schema version before writing. Use a consistent local SQLite backup before bulk changes. Keep backups outside Git.
 - Match the job and application attempt using reliable evidence. If several applications fit, leave them unchanged and ask the user to identify the right one. A lack of email is never evidence of rejection.
@@ -30,7 +36,7 @@ Only make requested changes to the user's local database. Keep every tracking ac
 
 ### Local database and backup
 
-The default database is `~/.local/share/findchamba/findchamba.sqlite`. Check for an absolute `FINDCHAMBA_DB` override in the server environment. Open the existing file without creating a new one. Verify `PRAGMA database_list` and `PRAGMA user_version` before writing. This release uses **version 7** from [discovery](migrations/001-discovery.sql), [tracking](migrations/002-tracking.sql), [applied-only tracking](migrations/003-applied-only.sql), [more sources](migrations/004-sources.sql), [default career pages](migrations/005-career-defaults.sql), [HiringRoom](migrations/006-hiringroom.sql) and [kept postings](migrations/007-keep-postings.sql). Stop if the path or version differs from the intended installation.
+The default database is `~/.local/share/findchamba/findchamba.sqlite`. Check for an absolute `FINDCHAMBA_DB` override in the server environment. Open the existing file without creating a new one. Verify `PRAGMA database_list` and `PRAGMA user_version` before writing. This release uses **version 7** from discovery (`migrations/001-discovery.sql`), tracking (`migrations/002-tracking.sql`), applied-only tracking (`migrations/003-applied-only.sql`), more sources (`migrations/004-sources.sql`), default career pages (`migrations/005-career-defaults.sql`), HiringRoom (`migrations/006-hiringroom.sql`) and kept postings (`migrations/007-keep-postings.sql`). Stop if the path or version differs from the intended installation.
 
 For a consistent backup including committed WAL data, run this from the repository root after `npm ci`. It uses the installed SQLite driver and a new private destination under your home directory. Verify the source path first. Keep backups outside Git and remove copies you no longer need.
 

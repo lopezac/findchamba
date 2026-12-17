@@ -1,36 +1,46 @@
 import '@fontsource-variable/dm-sans'
 import './globals.css'
+import { Header } from '@/components/header'
+import { Tooltips } from '@/components/tooltips'
 
 export const metadata = {
   title: 'FindChamba',
-  description: 'A local workspace for your job search.',
+  description: 'Browse technology jobs straight from company career pages.',
 }
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `try {
+          if (localStorage.getItem('findchamba.theme') === 'dark')
+            document.documentElement.dataset.theme = 'dark'
+          } catch {}`,
+          }}
+        />
+      </head>
       <body>
-        <div className="page">{children}</div>
-        <footer className="shell flex flex-wrap items-center justify-center gap-3 border-t border-line py-2 text-[13px]">
-          <span className="text-secondary">
+        <Tooltips />
+        <Header />
+        {children}
+        <footer>
+          <span>
             Built by{' '}
-            <a
-              href="https://axellopez.dev"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="font-semibold text-ink hover:text-primary"
-            >
+            <a href="https://axellopez.dev" target="_blank" rel="noopener noreferrer">
               Axel Lopez
             </a>
           </span>
           <a
+            className="icon"
             href="https://github.com/lopezac/findchamba"
             target="_blank"
             rel="noopener noreferrer"
-            aria-label="FindChamba on GitHub"
-            className="flex h-8 w-6 items-center justify-center text-ink hover:text-primary"
+            aria-label="FindChamba source code on GitHub"
+            data-tooltip="View source on GitHub"
           >
-            <svg className="size-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <path d="M12 0C5.37 0 0 5.37 0 12c0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.725-4.042-1.61-4.042-1.61-.546-1.387-1.335-1.756-1.335-1.756-1.09-.745.084-.73.084-.73 1.205.085 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.42-1.305.762-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.3 1.23a11.51 11.51 0 0 1 6 0c2.29-1.552 3.297-1.23 3.297-1.23.653 1.652.242 2.873.118 3.176.77.84 1.234 1.91 1.234 3.22 0 4.61-2.805 5.625-5.478 5.922.43.37.814 1.102.814 2.222 0 1.604-.015 2.898-.015 3.293 0 .32.216.694.825.576C20.565 21.795 24 17.3 24 12 24 5.37 18.63 0 12 0Z" />
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" />
             </svg>
           </a>
         </footer>

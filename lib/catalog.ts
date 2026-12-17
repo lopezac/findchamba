@@ -1,10 +1,27 @@
 import { createHash } from 'node:crypto'
-import { and, eq, isNull, sql } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
+import { sqliteTable, integer, text } from 'drizzle-orm/sqlite-core'
+import { classify } from './match'
+import { boardKey, isBlocked, InputError, type Company, type Posting } from './model'
 import type { DB } from './db'
-import { jobs, listings, postings, results, runs, sources, support } from './tables'
-import { type Facts, type Posting, type Rejection, InputError } from './model'
-import { assess, isMatch } from './match'
 
+const jobs = sqliteTable('job', {
+  id: integer().primaryKey(),
+  vacancy: text(),
+  discovered: integer().notNull(),
+  opened: integer({ mode: 'boolean' }).notNull().default(false),
+  dismissed: integer({ mode: 'boolean' }).notNull().default(false),
+})
+export type Facts = Omit<Posting, 'description' | 'key' | 'url' | 'expires'> &
+  ReturnType<typeof classify>
+export type Card = Facts & {
+  id: number
+  board: string
+  discovered: number
+  opened: boolean
+  dismissed: boolean
+  seen: number
+}
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 export function normalizeUrl(raw: string) {
   const url = new URL(raw)
@@ -29,114 +46,85 @@ function vacancyKey(raw: string) {
     return null
   return hash(url.toString())
 }
-function byVacancy(db: DB, key: string | null) {
-  return key ? db.select().from(jobs).where(eq(jobs.vacancy, key)).get() : undefined
-}
-function listingKey(p: Posting) {
-  return p.key ? 'id:' + hash(p.key) : 'url:' + hash(normalizeUrl(p.url))
-}
-function identify(db: DB, providerId: number, p: Posting, seen: number) {
-  const key = listingKey(p)
-  const vacancy = vacancyKey(p.url)
-  const old = db
-    .select()
-    .from(listings)
-    .where(and(eq(listings.providerId, providerId), eq(listings.key, key)))
-    .get()
-  let job = byVacancy(db, vacancy)
-  if (old) {
-    if (job && job.id !== old.jobId) throw new InputError('Conflicting vacancy identity')
-    job = db.select().from(jobs).where(eq(jobs.id, old.jobId)).get()
-    if (job?.vacancy && vacancy && job.vacancy !== vacancy)
-      throw new InputError('Vacancy URL changed for an existing listing')
-    if (job && !job.vacancy && vacancy)
-      db.update(jobs).set({ vacancy }).where(eq(jobs.id, job.id)).run()
-  }
-  job ??= db.insert(jobs).values({ vacancy }).returning().get()
-  const { title, employer, location, offsets, arrangement, seniority, posted, terms } = p
-  const facts: Facts = { title, employer, location, offsets, arrangement, seniority, posted, terms }
-  const data = { facts, url: p.url, seen }
-  if (old && old.seen <= seen) db.update(listings).set(data).where(eq(listings.id, old.id)).run()
-  return (
-    old ??
-    db
-      .insert(listings)
-      .values({ ...data, jobId: job.id, providerId, key })
-      .returning()
-      .get()
-  )
-}
 
-export type Run = typeof runs.$inferSelect
-/** Records every posting of a page once per source, and the run's outcome for each. */
-export function recordPage(db: DB, run: Run, providerId: number, page: Posting[], seen: number) {
-  const running = and(
-    eq(sources.runId, run.id),
-    eq(sources.providerId, providerId),
-    eq(sources.status, 'running'),
-  )
-  const now = Date.now()
+// Commit small groups so browsing can continue even during a large board refresh.
+export function recordBatch(db: DB, run: number, company: Company, posts: Posting[], seen: number) {
+  const board = boardKey(company)
   const conn = db.$client
-  // A cached page never overwrites details from a later request.
-  const keep = conn.prepare(`
-    INSERT INTO posting(provider_id,source_key,url,title,employer,details,first_seen_at,last_seen_at)
-    VALUES (?,?,?,?,?,?,?,?)
-    ON CONFLICT(provider_id,source_key) DO UPDATE SET url=excluded.url, title=excluded.title,
-      employer=excluded.employer, details=excluded.details, last_seen_at=excluded.last_seen_at
-    WHERE excluded.last_seen_at>posting.last_seen_at`)
-  const find = conn.prepare('SELECT id FROM posting WHERE provider_id=? AND source_key=?').pluck()
-  const observe = conn.prepare(
-    'INSERT INTO observation(run_id,posting_id,outcome,detail) VALUES (?,?,?,?) ON CONFLICT DO NOTHING',
-  )
+  const lookup = conn.prepare('SELECT job_id FROM listing WHERE board=? AND source_key=?').pluck()
+  const find = conn.prepare('SELECT id FROM job WHERE vacancy=?').pluck()
+  const create = conn.prepare('INSERT INTO job(vacancy,discovered) VALUES (?,?)')
+  const write =
+    conn.prepare(`INSERT INTO listing(board,source_key,job_id,url,facts,description,seen,expires,refresh_id)
+    VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(board,source_key) DO UPDATE SET
+    url=excluded.url, facts=excluded.facts, description=excluded.description,
+    seen=excluded.seen, expires=excluded.expires,refresh_id=excluded.refresh_id,active=1`)
+  const rows = posts
+    .filter((p) => !isBlocked(p.employer))
+    .map((p) => {
+      const { key, url, description, expires, ...data } = p
+      const facts: Facts = { ...data, employer: company.name, ...classify(p) }
+      return {
+        key: key ? 'id:' + key : 'url:' + normalizeUrl(url),
+        url,
+        description,
+        expires,
+        facts: JSON.stringify(facts),
+      }
+    })
   conn
     .transaction(() => {
-      if (
-        !db
-          .update(sources)
-          .set({ scanned: sql`${sources.scanned}+${page.length}` })
-          .where(running)
-          .run().changes
-      )
-        return
-      for (const posting of page) {
-        const result = assess(posting, run.input, run.started)
-        if (!result) continue
-        const key = listingKey(posting)
-        const { url, title, employer, ...details } = posting
-        keep.run(providerId, key, url, title, employer, JSON.stringify(details), seen, seen)
-        const postingId = find.get(providerId, key)
-        // Sources may still list a vacancy after its closing date.
-        const outcome: typeof result =
-          (posting.expires ?? Infinity) <= now
-            ? ({ miss: 'closed', detail: 'Closed ' + day(posting.expires!) } satisfies Rejection)
-            : result
-        if (!isMatch(outcome)) {
-          observe.run(run.id, postingId, outcome.miss, outcome.detail)
-          continue
-        }
-        observe.run(run.id, postingId, 'matched', null)
-        const { id: listingId, jobId } = identify(db, providerId, posting, seen)
-        const fresh =
-          db
-            .update(jobs)
-            .set({ discovered: now })
-            .where(and(eq(jobs.id, jobId), isNull(jobs.discovered)))
-            .run().changes > 0
-        db.insert(results).values({ runId: run.id, jobId, fresh }).onConflictDoNothing().run()
-        db.insert(support)
-          .values({ runId: run.id, jobId, listingId, providerId, evidence: outcome })
-          .onConflictDoNothing()
-          .run()
+      for (const row of rows) {
+        const vacancy = vacancyKey(row.url)
+        const previous = lookup.get(board, row.key) as number | undefined
+        const shared = find.get(vacancy) as number | undefined
+        if (previous && shared && previous !== shared)
+          throw new InputError('Conflicting vacancy identity')
+        const id = previous ?? shared ?? create.run(vacancy, Date.now()).lastInsertRowid
+        write.run(
+          board,
+          row.key,
+          id,
+          row.url,
+          row.facts,
+          row.description,
+          seen,
+          row.expires ?? null,
+          run,
+        )
       }
     })
     .immediate()
 }
-const day = (time: number) => new Date(time).toISOString().slice(0, 10)
 
-/** The job of a recorded posting, created with its listing when it never matched. */
-export function promote(db: DB, postingId: number) {
-  const row = db.select().from(postings).where(eq(postings.id, postingId)).get()
-  if (!row) throw new InputError('Record no longer available')
-  const { url, title, employer, details, providerId, lastSeen } = row
-  return identify(db, providerId, { ...details, url, title, employer }, lastSeen).jobId
+export function review(db: DB, id: number, action: 'open' | 'dismiss' | 'restore') {
+  return db
+    .update(jobs)
+    .set(action === 'open' ? { opened: true } : { dismissed: action === 'dismiss' })
+    .where(eq(jobs.id, id))
+    .run().changes
 }
+
+export function detail(db: DB, id: number) {
+  const job = db.select().from(jobs).where(eq(jobs.id, id)).get()
+  if (!job) return null
+  const sources = db.all<{
+    board: string
+    url: string
+    description: string
+    seen: number
+    facts: string
+    active: number
+  }>(sql`
+    SELECT board,url,description,seen,facts, active AND (expires IS NULL OR expires > ${Date.now()}) AS active
+    FROM listing WHERE job_id=${id} ORDER BY active DESC, seen DESC, board`)
+  return {
+    ...job,
+    sources: sources.map((row) => ({
+      ...row,
+      active: !!row.active,
+      facts: JSON.parse(row.facts) as Facts,
+    })),
+  }
+}
+export type Detail = NonNullable<ReturnType<typeof detail>>

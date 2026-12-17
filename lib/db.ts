@@ -3,63 +3,49 @@ import { drizzle } from 'drizzle-orm/better-sqlite3'
 import { mkdirSync, readFileSync } from 'node:fs'
 import { dirname, join, isAbsolute } from 'node:path'
 import { homedir } from 'node:os'
+import { careerCodes } from './model'
 
-export const migrations = [
-  '001-discovery.sql',
-  '002-tracking.sql',
-  '003-applied-only.sql',
-  '004-sources.sql',
-  '005-career-defaults.sql',
-  '006-hiringroom.sql',
-  '007-keep-postings.sql',
-]
-export function openDatabase(path: string, target = migrations.length) {
-  if (!isAbsolute(path)) throw new Error('Use an absolute database path')
+const migrations = ['001-catalog.sql']
+export function openDatabase(path: string) {
+  if (!isAbsolute(path)) throw Error('Use an absolute path for FINDCHAMBA_CATALOG_DB')
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
   const conn = new Database(path)
-  conn.pragma('foreign_keys = ON')
-  conn.pragma('journal_mode = WAL')
-  conn.pragma('secure_delete = ON')
-  conn
-    .transaction(() => {
-      const version = conn.pragma('user_version', { simple: true }) as number
-      if (version > target) throw new Error('Database requires a newer FindChamba version')
-      for (let i = version; i < target; i++) {
-        conn.exec(readFileSync(join(process.cwd(), 'migrations', migrations[i]), 'utf8'))
-        conn.pragma('user_version = ' + (i + 1))
-      }
-    })
-    .immediate()
-  return drizzle(conn)
-}
-export type DB = ReturnType<typeof openDatabase>
-
-// Only the request cache expires. Postings, links, facts and explanations stay.
-export function expire(db: DB, now = Date.now()) {
-  db.$client.prepare('DELETE FROM page_cache WHERE expires_at<=?').run(now)
-}
-
-const local = globalThis as typeof globalThis & { findchamba?: DB }
-export function database() {
-  if (!local.findchamba) {
-    const path =
-      process.env.FINDCHAMBA_DB ||
-      join(homedir(), '.local', 'share', 'findchamba', 'findchamba.sqlite')
-    const db = openDatabase(path)
-    // One local server owns execution. Recover interruptions after process exit.
-    db.$client
+  try {
+    const version = conn.pragma('user_version', { simple: true }) as number
+    const app = conn.pragma('application_id', { simple: true })
+    if (
+      version > migrations.length ||
+      (version
+        ? app !== 0x46434a42
+        : app !== 0 || conn.prepare('SELECT 1 FROM sqlite_master LIMIT 1').get())
+    )
+      throw Error('Expected a new or compatible FindChamba job catalog')
+    conn.pragma('foreign_keys=ON')
+    conn.pragma('journal_mode=WAL')
+    conn
       .transaction(() => {
-        db.$client.exec("UPDATE run_source SET status='cancelled' WHERE status='running'")
-        db.$client
-          .prepare(
-            "UPDATE search_run SET outcome='cancelled', finished_at=max(started_at,?) WHERE outcome='running'",
-          )
+        for (let i = version; i < migrations.length; i++) {
+          conn.exec(readFileSync(join(process.cwd(), 'migrations', migrations[i]), 'utf8'))
+          conn.pragma('user_version=' + (i + 1))
+        }
+        for (const code of careerCodes)
+          conn.prepare('INSERT OR IGNORE INTO provider(code) VALUES (?)').run(code)
+        conn
+          .prepare('UPDATE refresh SET interrupted=1,finished=? WHERE finished IS NULL')
           .run(Date.now())
+        conn.prepare('DELETE FROM page_cache WHERE expires<=?').run(Date.now())
       })
       .immediate()
-    expire(db)
-    setInterval(() => expire(db), 30000).unref()
-    local.findchamba = db
+    return drizzle(conn)
+  } catch (error) {
+    conn.close()
+    throw error
   }
-  return local.findchamba
+}
+export type DB = ReturnType<typeof openDatabase>
+const local = globalThis as typeof globalThis & { findchambaCatalog?: DB }
+export function database() {
+  return (local.findchambaCatalog ??= openDatabase(
+    process.env.FINDCHAMBA_CATALOG_DB || join(homedir(), '.local/share/findchamba/catalog.sqlite'),
+  ))
 }

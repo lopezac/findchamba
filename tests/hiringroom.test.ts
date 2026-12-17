@@ -1,10 +1,6 @@
-import { describe, expect, it, vi } from 'vitest'
-import { careerLink, careerPage, careerPages } from '../lib/model'
-import { adapters } from '../lib/providers'
-import { execute } from '../lib/runner'
-import { workspace } from '../lib/workspace'
-import { hiringRoomJob, hiringRoomLink, hiringRoomPage, start, temporary } from './helpers'
-
+import { describe, expect, it } from 'vitest'
+import { careers as adapters } from '../lib/providers/careers'
+import { hiringRoomJob, hiringRoomLink, hiringRoomPage } from './helpers'
 const adapter = adapters.hiringroom
 const portal = 'https://example.hiringroom.com/portal/jobs'
 const board = 'https://example.hiringroom.com/jobs'
@@ -22,29 +18,6 @@ const legacy = `<h2 class="Hero__brand">Example &amp; Co</h2>
   </div>`
 
 describe('HiringRoom career pages', () => {
-  it('extracts a single employer from both portals and individual vacancies', () => {
-    const links = [board, portal, 'EXAMPLE.hiringroom.com/portal/', hiringRoomLink + '?source=test']
-    const page = { code: 'hiringroom', board: 'example' } as const
-    expect(careerPages(links.join('\n'))).toEqual({ pages: [page], blocked: [], invalid: [] })
-    expect(careerLink(page)).toBe(board)
-    expect(adapter.queries({ careerPages: links.join('\n'), roles: 'Dev, QA' })).toEqual([
-      'example',
-    ])
-    expect(careerPages('chelsea-labs.hiringroom.com/jobs').blocked).toHaveLength(1)
-    for (const bad of [
-      'hiringroom.com/jobs',
-      'www.hiringroom.com/jobs',
-      'api.hiringroom.com/jobs',
-      'example.hiringroom.com.example.org/jobs',
-      'a.b.hiringroom.com/jobs',
-      'me@example.hiringroom.com/jobs',
-      'example.hiringroom.com:123/jobs',
-      'example.hiringroom.com/admin',
-      hiringRoomLink + '/candidates/new',
-    ])
-      expect(careerPage(bad)).toBeNull()
-  })
-
   it('combines structured data with the visible vacancy by ID and preserves the original link', () => {
     const html =
       `<a href="${hiringRoomLink}?source=portal">
@@ -109,58 +82,10 @@ describe('HiringRoom career pages', () => {
       expect(() => adapter.parse(html, '1', 'example')).toThrow()
   })
 
-  it('recognizes only the legacy redirect and reuses both requests', async () => {
-    const { db } = temporary()
-    const fetcher = vi.fn<typeof fetch>(async (input, init) => {
-      expect(init).toMatchObject({ headers: { Accept: 'text/html' }, redirect: 'manual' })
-      return String(input) === portal
-        ? Response.redirect(board.replace('https:', 'http:'), 307)
-        : new Response(legacy)
-    })
-    for (const fresh of [1, 0]) {
-      await execute(db, start(db, ['hiringroom'], 'Backend', board), fetcher)
-      expect(workspace(db).runs[0]).toMatchObject({ outcome: 'completed', matched: 1, fresh })
-    }
-    expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual([portal, board])
+  it('only follows the known redirect to the same employer', () => {
+    expect(adapter.redirectCursor!(new URL(portal), board)).toBe('legacy')
     for (const target of ['https://other.hiringroom.com/jobs', '/login', '//example.org/jobs'])
       expect(adapter.redirectCursor!(new URL(portal), target)).toBeUndefined()
     expect(adapter.redirectCursor!(new URL(board), '/jobs')).toBeUndefined()
-  })
-
-  it('bounds portal reads and rejects oversized responses before parsing or caching', async () => {
-    const { db } = temporary()
-    const fetcher = vi.fn(async () => new Response(new Uint8Array(4 * 1024 * 1024 + 1)))
-    await execute(db, start(db, ['hiringroom'], 'Backend', board), fetcher)
-    expect(workspace(db).runs[0].sources[0].error).toBe('Career page too large (example)')
-    expect(db.$client.prepare('SELECT count(*) FROM page_cache').pluck().get()).toBe(0)
-    expect(adapter.pages).toBe(3)
-    expect(adapter.interval).toBe(2000)
-  })
-
-  it('caches only current, allowed vacancies and never caches the raw portal', async () => {
-    const { db } = temporary()
-    const expired = {
-      ...hiringRoomJob,
-      url: hiringRoomLink.slice(0, -1) + '8',
-      title: 'Expired Backend',
-      validThrough: '2000-01-01',
-    }
-    const blocked = { ...hiringRoomJob, hiringOrganization: { name: 'Chelsea Labs' } }
-    const html = '<!-- private page markup -->' + hiringRoomPage([hiringRoomJob, expired, blocked])
-    const fetcher = vi.fn(async () => new Response(html))
-    for (const role of ['Backend', 'Engineer']) {
-      await execute(db, start(db, ['hiringroom'], role, board), fetcher)
-      expect(workspace(db).runs[0].matched).toBe(1)
-    }
-    expect(fetcher).toHaveBeenCalledTimes(1)
-    const cache = db.$client.prepare('SELECT page FROM page_cache').pluck().get()
-    expect(cache).not.toMatch(/private page markup|Expired Backend|Chelsea Labs/)
-    const kept = db.$client.prepare(
-      'SELECT p.title, o.outcome FROM observation o JOIN posting p ON p.id=o.posting_id WHERE o.run_id=1',
-    )
-    expect(kept.all()).toEqual([
-      { title: hiringRoomJob.title, outcome: 'matched' },
-      { title: 'Expired Backend', outcome: 'closed' },
-    ])
   })
 })

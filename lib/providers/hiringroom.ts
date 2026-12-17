@@ -79,7 +79,7 @@ function legacy($: CheerioAPI, board: string): Page {
     !$('#noVacancy:not(.d-none)').length
   )
     throw new InputError('Unusable provider response')
-  return { jobs }
+  return { jobs, partial: true }
 }
 
 export function parseHiringRoom(raw: unknown, cursor: string, board: string): Page {
@@ -125,6 +125,7 @@ export function parseHiringRoom(raw: unknown, cursor: string, board: string): Pa
     const page = Number(cursor)
     return {
       jobs: jobs.filter((job) => !isBlocked(job.employer)),
+      partial: numberOfItems == null && jobs.length === pageSize,
       next: jobs.length && page * pageSize < (numberOfItems ?? 0) ? String(page + 1) : undefined,
     }
   }

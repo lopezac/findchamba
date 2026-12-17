@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { careerPages, link, type CareerCode, type Posting } from '../model'
+import { link, type CareerCode, type Posting } from '../model'
 import { parseHiringRoom } from './hiringroom'
 import {
   arrangementIn,
@@ -7,26 +7,17 @@ import {
   date,
   description,
   employer,
-  hour,
   id,
   plain,
   unique,
   value,
   words,
   type Adapter,
-  type Terms,
 } from './shared'
 
-// Career pages list one employer's openings. Each query is a board name from the search.
-const boards =
-  (code: CareerCode) =>
-  ({ careerPages: text }: Terms) =>
-    careerPages(text ?? '')
-      .pages.filter((page) => page.code === code)
-      .map((page) => page.board)
 const path = encodeURIComponent
 // None of these platforms publishes request limits for its public listings.
-const common = { interval: 1000, reuse: hour }
+const common = { interval: 1000, reuse: 60_000 }
 const workplaces: Record<string, Posting['arrangement']> = {
   remote: 'Remote',
   hybrid: 'Hybrid',
@@ -43,7 +34,6 @@ const greenhouse = z.object({
   company_name: description,
   location: z.object({ name: description }).nullish(),
   first_published: date,
-  updated_at: date,
   content: description,
 })
 const leverPage = 100
@@ -123,7 +113,6 @@ export const careers: Record<CareerCode, Adapter> = {
     interval: 2000,
     pages: 3,
     html: true,
-    queries: boards('hiringroom'),
     url(board, cursor) {
       const path = cursor === 'legacy' ? '/jobs' : '/portal/jobs'
       const url = new URL(`https://${board}.hiringroom.com${path}`)
@@ -151,7 +140,6 @@ export const careers: Record<CareerCode, Adapter> = {
   greenhouse: {
     ...common,
     pages: 1,
-    queries: boards('greenhouse'),
     url: (board) =>
       new URL(`https://boards-api.greenhouse.io/v1/boards/${path(board)}/jobs?content=true`),
     parse(raw, _, board) {
@@ -167,7 +155,7 @@ export const careers: Record<CareerCode, Adapter> = {
             location: unique([place]),
             arrangement: arrangementIn(place),
             description: plain(p.content),
-            posted: p.first_published ?? p.updated_at,
+            posted: p.first_published,
           }
         }),
       }
@@ -176,7 +164,6 @@ export const careers: Record<CareerCode, Adapter> = {
   lever: {
     ...common,
     pages: 3,
-    queries: boards('lever'),
     url: (board, cursor) =>
       new URL(
         `https://api.lever.co/v0/postings/${path(board)}?` +
@@ -222,7 +209,7 @@ export const careers: Record<CareerCode, Adapter> = {
                 ...(p.lists ?? []).map((l) => (l.text ?? '') + ' ' + plain(l.content)),
                 p.additionalPlain,
                 p.salaryDescriptionPlain,
-              ].join(' '),
+              ].join('\n'),
             ),
             posted: p.createdAt ?? undefined,
           }
@@ -234,7 +221,6 @@ export const careers: Record<CareerCode, Adapter> = {
   ashby: {
     ...common,
     pages: 1,
-    queries: boards('ashby'),
     url: (board) =>
       new URL(
         `https://api.ashbyhq.com/posting-api/job-board/${path(board)}?includeCompensation=true`,
@@ -269,7 +255,6 @@ export const careers: Record<CareerCode, Adapter> = {
   workable: {
     ...common,
     pages: 1,
-    queries: boards('workable'),
     // Workable's documented public endpoint www.workable.com/api/accounts redirects here.
     url: (board) =>
       new URL(`https://apply.workable.com/api/v1/widget/accounts/${path(board)}?details=true`),
