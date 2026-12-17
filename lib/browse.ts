@@ -12,9 +12,10 @@ type Row = {
   discovered: number
   opened: number
   dismissed: number
+  applied: number
 }
 const values = (v: string[]) => (v.length ? v : ['Unknown'])
-export function browse(db: DB, filters: Filters, since: number, offset: number) {
+export function browse(db: DB, filters: Filters, since: number, offset: number, limit = pageSize) {
   const now = Date.now()
   const yesterday = new Date(now)
   yesterday.setDate(yesterday.getDate() - 1)
@@ -32,7 +33,7 @@ export function browse(db: DB, filters: Filters, since: number, offset: number) 
   const boundary = first && since ? Math.max(first, since) : Infinity
   const rows = conn
     .prepare(
-      `SELECT j.id,j.discovered,j.opened,j.dismissed,l.board,l.seen,l.facts
+      `SELECT j.id,j.discovered,j.opened,j.dismissed,j.applied,l.board,l.seen,l.facts
     FROM listing l JOIN job j ON j.id=l.job_id
     WHERE l.active=1 AND (l.expires IS NULL OR l.expires>?) ORDER BY l.seen DESC,l.board`,
     )
@@ -46,12 +47,11 @@ export function browse(db: DB, filters: Filters, since: number, offset: number) 
     options.get(key)!.add(id)
   }
   const hidden = new Set<number>(),
+    applied = new Set<number>(),
     fresh = new Set<number>()
   let available = 0
   for (const row of rows) {
     available++
-    if (row.dismissed) hidden.add(row.id)
-    if (!!row.dismissed !== (filters.view === 'hidden')) continue
     const facts: Facts = JSON.parse(row.facts)
     const options: Record<Group, string[]> = {
       role: facts.roles,
@@ -72,6 +72,14 @@ export function browse(db: DB, filters: Filters, since: number, offset: number) 
     if (cutoff !== undefined && (facts.posted ? facts.posted < cutoff : !filters.unknownDate))
       misses.push('posted')
     const isNew = row.discovered > boundary
+    if (row.dismissed || row.applied) {
+      if (!misses.length && (filters.view !== 'new' || isNew)) {
+        if (row.dismissed) hidden.add(row.id)
+        if (row.applied) applied.add(row.id)
+      }
+      if (!(row.dismissed && filters.showDismissed) && !(row.applied && filters.showApplied))
+        continue
+    }
     if (!misses.length && isNew) fresh.add(row.id)
     if (filters.view === 'new' && !isNew) continue
     if (misses.length > 1) continue
@@ -94,6 +102,7 @@ export function browse(db: DB, filters: Filters, since: number, offset: number) 
         ...facts,
         opened: !!row.opened,
         dismissed: !!row.dismissed,
+        applied: !!row.applied,
       })
   }
   const sorted = [...results.values()].sort(
@@ -110,12 +119,13 @@ export function browse(db: DB, filters: Filters, since: number, offset: number) 
   ) as Record<string, Record<string, number>>
   return {
     items: sorted
-      .slice(offset, offset + pageSize)
+      .slice(offset, offset + limit)
       .map((job) => ({ ...job, fresh: job.discovered > boundary })),
     total: results.size,
     available,
     fresh: fresh.size,
     hidden: hidden.size,
+    applied: applied.size,
     facets,
   }
 }

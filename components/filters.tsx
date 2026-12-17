@@ -79,6 +79,7 @@ export function Toolbar({ filters: f, set, results }: Props) {
     }
     function esc(e: KeyboardEvent) {
       if (e.key === 'Escape') {
+        e.preventDefault()
         show(null)
         button.current?.focus()
       }

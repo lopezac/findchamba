@@ -49,7 +49,8 @@ body {
 }
 h1,
 h2,
-h3 {
+h3,
+.job-title {
   font-weight: 670;
   line-height: 1.2;
   letter-spacing: -0.035em;
@@ -60,7 +61,8 @@ h1 {
 h2 {
   font-size: 25px;
 }
-h3 {
+h3,
+.job-title {
   font-size: 18px;
   letter-spacing: -0.018em;
 }
@@ -88,8 +90,6 @@ button,
 footer .icon,
 a.external,
 .source-link,
-.back,
-.detail-nav a,
 .primary {
   display: inline-flex;
   align-items: center;
@@ -105,8 +105,8 @@ button:disabled {
   outline: 2px solid var(--green);
   outline-offset: 3px;
 }
-button:hover:not(:disabled),
-a:hover:not(.job, .brand) {
+button:hover:not(:disabled, .job),
+a:hover:not(.brand) {
   color: var(--green);
 }
 svg {
@@ -122,7 +122,6 @@ footer {
   align-items: center;
   justify-content: center;
   gap: 4px;
-  margin-top: auto;
   padding: 8px 16px;
   border-top: 1px solid var(--line);
   color: var(--muted);
@@ -144,12 +143,8 @@ nav,
 .filter,
 .tags,
 .chips,
-.actions,
-.job-heading,
-.detail-nav,
-.pages,
-.lookup,
-.locations {
+.show-more,
+.lookup {
   display: flex;
   align-items: center;
 }
@@ -172,26 +167,21 @@ nav {
   display: block;
 }
 .source-link,
-.back,
-.detail-nav,
 .text,
 .sub,
 .summary,
 .filter,
 .menu,
 .chips,
-.pages {
+.show-more {
   font-size: 14px;
 }
 .source-link,
-.detail-nav,
 .text,
 .muted,
 .sub,
 .when,
 .meta,
-.back,
-.job-heading p,
 .empty p,
 small,
 .hide,
@@ -199,8 +189,7 @@ small,
   color: var(--muted);
 }
 .source-link[aria-current],
-a.external,
-.back:hover {
+a.external {
   color: var(--green);
 }
 .separator {
@@ -213,8 +202,7 @@ a.external,
   height: 34px;
   border-radius: 9px;
 }
-.icon svg,
-.pages svg {
+.icon svg {
   width: 18px;
   height: 18px;
 }
@@ -274,11 +262,7 @@ a.external,
 }
 main {
   width: min(1100px, 92%);
-  margin: 54px auto 80px;
-}
-.jobs,
-.sources {
-  margin-block: 24px 40px;
+  margin: 20px auto;
 }
 .title-row {
   gap: 14px;
@@ -286,12 +270,11 @@ main {
   margin-bottom: 16px;
 }
 .title-row h1 {
+  align-self: start;
   font-size: 30px;
 }
-.jobs .title-row {
-  margin-bottom: 12px;
-}
 .jobs-heading {
+  align-self: start;
   flex: 1;
   gap: 12px;
 }
@@ -332,7 +315,7 @@ main {
   gap: 9px;
 }
 button.primary:hover:not(:disabled),
-a.primary:hover:not(.job, .brand) {
+a.primary:hover:not(.brand) {
   color: white;
   filter: brightness(1.13);
 }
@@ -350,6 +333,7 @@ a.primary:hover:not(.job, .brand) {
   flex-wrap: wrap;
 }
 .filter,
+.show-more,
 .lookup {
   gap: 8px;
   border: 1px solid var(--line);
@@ -369,6 +353,7 @@ a.primary:hover:not(.job, .brand) {
   color: var(--muted);
 }
 .filter:hover,
+.show-more:hover,
 .filter[aria-expanded='true'],
 .lookup:focus-within {
   border-color: var(--green);
@@ -513,8 +498,7 @@ input[type='radio'] {
 .chips .text {
   margin-left: 4px;
 }
-.panel,
-article {
+.panel {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 15px;
@@ -529,9 +513,23 @@ article {
   gap: 12px;
   flex-wrap: wrap;
 }
+.visibility {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.visibility:empty {
+  display: none;
+}
 .hidden-jobs {
   color: var(--muted);
   font-size: 14px;
+  padding-inline: 9px;
+  border-radius: 9px;
+}
+.hidden-jobs[aria-pressed='true'] {
+  color: var(--green);
+  background: var(--tint);
 }
 .new.on,
 .new.on:hover:not(:disabled) {
@@ -577,21 +575,39 @@ article {
 .sources details + details {
   border-top: 1px solid var(--line);
 }
+.row h2 {
+  font: inherit;
+  letter-spacing: inherit;
+}
 .job {
   display: flex;
+  position: relative;
+  width: 100%;
+  text-align: left;
+  font-weight: 400;
   gap: 16px;
-  padding: 11px 56px 11px 20px;
+  padding: 11px 64px 11px 20px;
   align-items: flex-start;
   transition: background 0.12s;
 }
-.job:hover {
+.job[aria-expanded='false']:hover {
   background: color-mix(in srgb, var(--tint) 43%, var(--surface));
 }
 .job:focus-visible {
   outline-offset: -3px;
 }
-.job:hover h3 {
+.job-title {
+  display: block;
+}
+.job.opened .job-title {
+  color: var(--muted);
+}
+.job:hover .job-title,
+.job[aria-expanded='true'] .job-title {
   color: var(--green);
+}
+.row:has(.job-details) {
+  box-shadow: inset 3px 0 var(--green);
 }
 .mark {
   display: grid;
@@ -628,9 +644,6 @@ article {
 [data-theme='dark'] .mark {
   filter: brightness(0.85);
 }
-.opened h3 {
-  color: var(--muted);
-}
 .info {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -648,8 +661,7 @@ article {
   flex-wrap: wrap;
   font-size: 14px;
 }
-.place,
-.locations {
+.place {
   color: var(--green);
 }
 .tags {
@@ -682,22 +694,20 @@ article {
 }
 .when {
   text-align: right;
-  display: grid;
-  gap: 2px;
   font-size: 13px;
-  min-width: 80px;
+  flex-shrink: 0;
 }
-.when svg {
-  margin-right: 4px;
+.when span {
+  white-space: nowrap;
 }
 .hide {
   position: absolute;
   top: 4px;
   right: 12px;
 }
-.pages {
-  margin-top: 22px;
-  justify-content: space-between;
+.show-more {
+  margin: 16px auto 0;
+  overflow-anchor: none;
 }
 .toast {
   position: fixed;
@@ -719,85 +729,34 @@ article {
 .toast button:hover:not(:disabled) {
   color: inherit;
 }
-body:has(dialog[open]) {
-  overflow: hidden;
-}
-dialog {
-  margin: 0 0 0 auto;
-  height: 100dvh;
-  max-height: none;
-  width: min(940px, 92vw);
-  max-width: none;
-  border: 0;
-  padding: 0;
-  background: var(--surface);
-  color: var(--ink);
-  overscroll-behavior: contain;
-}
-dialog::backdrop {
-  background: #0c181242;
-}
-.sheet {
-  min-height: 100%;
-}
-.detail-nav {
-  gap: 22px;
-  margin-bottom: 16px;
-}
-.sheet .detail-nav {
-  position: sticky;
-  top: 0;
-  justify-content: flex-end;
-  margin: 0;
-  background: var(--surface);
-  border-bottom: 1px solid var(--line);
-  padding: 12px 24px;
-  z-index: 2;
-}
-article {
-  padding: 32px;
+.job-details {
+  padding: 4px 28px 12px 78px;
   overflow-wrap: anywhere;
 }
-.sheet article {
-  border: none;
-  border-radius: 0;
-  box-shadow: none;
+.collapse {
+  display: flex;
+  margin: 20px auto 0;
+  padding: 10px 16px;
 }
-.job-heading {
-  align-items: flex-start;
-  gap: 16px;
-}
-.job-heading h1 {
-  font-size: clamp(24px, 3vw, 31px);
-}
-.job-heading .mark {
-  width: 54px;
-  height: 54px;
-  font-size: 19px;
-}
-.job-heading p {
-  margin-top: 6px;
-}
-.locations {
-  gap: 7px;
-  margin: 17px 0 11px;
-}
-article .tags span {
+aside .tags span {
   font-size: 13px;
-}
-.actions {
-  gap: 22px;
-  flex-wrap: wrap;
-  margin: 24px 0;
 }
 .columns {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 245px;
-  gap: 36px;
+  grid-template:
+    'description actions' auto
+    'description about' 1fr / minmax(0, 1fr) 245px;
+  gap: 16px 36px;
   border-top: 1px solid var(--line);
-  padding-top: 26px;
+  padding-top: 20px;
+}
+.actions {
+  grid-area: actions;
+  display: grid;
+  gap: 12px;
 }
 .description {
+  grid-area: description;
   white-space: pre-line;
   line-height: 1.8;
   font-size: 16px;
@@ -807,6 +766,7 @@ article .tags span {
   margin-bottom: 15px;
 }
 aside {
+  grid-area: about;
   align-self: start;
   border: 1px solid var(--line);
   padding: 19px;
@@ -837,15 +797,32 @@ aside .tags span:first-child {
   margin-bottom: 7px;
 }
 .sources .lookup {
-  margin: 25px 0 16px;
+  margin: 12px 0 0;
   height: 44px;
 }
+.sources .lookup ~ * {
+  margin-block: 16px 0;
+}
+.source-header,
 .sources summary {
-  cursor: pointer;
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr 8em 13em 3.5em 16px;
   gap: 18px;
   align-items: center;
   padding: 15px 20px;
+}
+.source-header {
+  padding-block: 10px;
+  background: var(--soft);
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-weight: 600;
+}
+.source-header span {
+  font-size: 13px;
+}
+.sources summary {
+  cursor: pointer;
   list-style: none;
 }
 .sources summary::-webkit-details-marker {
@@ -856,14 +833,11 @@ aside .tags span:first-child {
   background: var(--soft);
 }
 .sources summary strong {
-  flex: 1;
+  overflow-wrap: anywhere;
   font-weight: 600;
 }
-.sources summary span {
-  width: 120px;
-}
-.sources summary small {
-  width: 164px;
+.sources summary svg {
+  grid-column: -2;
 }
 .sources details[open] svg {
   transform: rotate(180deg);
@@ -920,7 +894,7 @@ em {
   .sub {
     grid-column: 1;
   }
-  .hidden-jobs {
+  .visibility {
     justify-self: end;
   }
 }
@@ -941,14 +915,10 @@ em {
   }
   main {
     width: calc(100% - 32px);
-    margin: 30px auto 55px;
+    margin-block: 12px;
   }
   h1 {
     font-size: 29px;
-  }
-  .jobs,
-  .sources {
-    margin-top: 16px;
   }
   .title-row h1 {
     font-size: 26px;
@@ -956,6 +926,11 @@ em {
   .sub {
     font-size: 13px;
     gap: 4px;
+  }
+  .jobs .sub,
+  .visibility {
+    grid-column: 1 / -1;
+    justify-self: start;
   }
   .title-row .primary {
     padding: 0 12px;
@@ -1009,11 +984,12 @@ em {
     font-size: 22px;
   }
   .job {
-    padding: 12px 14px 34px;
-    gap: 10px;
-    position: relative;
+    display: grid;
+    grid-template-columns: 33px minmax(0, 1fr);
+    padding: 12px 14px;
+    gap: 4px 10px;
   }
-  .job h3 {
+  .job-title {
     font-size: 16px;
     padding-right: 30px;
   }
@@ -1024,12 +1000,7 @@ em {
     border-radius: 8px;
   }
   .when {
-    text-align: left;
-    position: absolute;
-    bottom: 10px;
-    left: 56px;
-    display: flex;
-    gap: 13px;
+    grid-column: 2;
     font-size: 12px;
   }
   .hide {
@@ -1055,48 +1026,30 @@ em {
   .new {
     font-size: 12px;
   }
-  dialog {
-    width: 100%;
-  }
-  article {
-    padding: 20px 17px;
+  .job-details {
+    padding: 4px 14px 8px;
   }
   .columns {
-    grid-template-columns: 1fr;
+    grid-template:
+      'actions'
+      'description'
+      'about' / minmax(0, 1fr);
     gap: 20px;
-  }
-  .job-heading {
-    gap: 12px;
-  }
-  .job-heading .mark {
-    width: 38px;
-    height: 38px;
-    font-size: 15px;
-  }
-  .job-heading h1 {
-    font-size: 21px;
   }
   .description {
     font-size: 15px;
   }
-  .actions {
-    gap: 14px;
-  }
+  .source-header,
   .sources summary {
+    grid-template-columns: 1fr 6.5em 3.5em 16px;
     font-size: 14px;
-    padding: 15px 12px;
+    padding-inline: 12px;
     gap: 8px;
   }
-  .sources summary small {
+  .source-method {
     display: none;
-  }
-  .sources summary span {
-    width: auto;
   }
   .sources details div {
     padding: 0 12px 13px;
-  }
-  .sheet .detail-nav {
-    padding: 9px 16px;
   }
 }

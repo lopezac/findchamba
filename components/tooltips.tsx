@@ -22,9 +22,7 @@ export function Tooltips() {
     function display() {
       if (!target?.isConnected) return
       tip.textContent = target.dataset.tooltip ?? ''
-      // Escape clipped panels while keeping dialog tooltips in the modal layer.
-      const container = target.closest('dialog') ?? document.body
-      container.append(tip)
+      document.body.append(tip)
       const rect = target.getBoundingClientRect()
       const center = rect.left + rect.width / 2
       const maxLeft = document.documentElement.clientWidth - tip.offsetWidth - 8
@@ -35,8 +33,8 @@ export function Tooltips() {
       tip.style.setProperty('--arrow', center - left + 'px')
       tip.dataset.side = above ? 'top' : 'bottom'
 
-      // Describe the job link with its full date without adding a tab stop per row.
-      const owner = target.closest('a') ?? target
+      // Describe the job button with its full date without adding a tab stop per row.
+      const owner = target.closest<HTMLElement>('a, button') ?? target
       if (!owner.hasAttribute('aria-label') && !owner.hasAttribute('aria-describedby')) {
         described = owner
         owner.setAttribute('aria-describedby', tip.id)

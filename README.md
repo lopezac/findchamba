@@ -19,8 +19,13 @@ Open [127.0.0.1:3000](http://127.0.0.1:3000). Keep the terminal open. Use Ctrl+C
 
 1. Click **Refresh jobs** to check the [company boards](sources/companies.json). You can browse as jobs arrive. Only this button contacts providers. Closing the tab leaves the local server working. If you stop the server, the next refresh starts a new pass and keeps work already saved.
 2. Pick a country or leave **All countries** selected. Combine roles, seniorities, skills, work modes and posting dates. Selections within one filter are alternatives. Each selected filter must match the same listing. Your browser remembers the filters and you can bookmark the URL.
-3. Select a job to see the description, skills, seniority evidence and original links. **Open page** opens its own local URL. **Apply on company site** takes you to the employer.
-4. Click **×** in the top-right corner of a listing to hide it. Use **Undo** immediately or open **Not interested** above the filters and click **Restore**. Your filters still apply to hidden jobs.
+3. Select a job to expand its details in the list. Select it again, press **Escape** or use **Collapse** at the bottom to close it. Opening another job closes the previous one.
+4. **Apply on company site** opens the posting in a new tab and marks the job as **Applied** immediately. Finish the application on the employer’s site. Use **Undo** right away or **Undo applied** in the job details later.
+5. Click **×** to dismiss a job. Use **Undo** right away or **Restore** in the job details later.
+
+Click **Show more jobs** at the bottom of the list to see up to 50 more matches without losing your place. Changing filters or sort order resets the list to the first 50 matches.
+
+Applied and dismissed jobs are hidden by default. **Show applied** and **Show dismissed** include each group in your filtered results. Click **Hide applied** or **Hide dismissed** to hide that group again. A job in both groups appears when either group is shown.
 
 The default list shows technology roles. Check **Unclassified** or **Unrelated** in **Role** to review other postings. A selected filter excludes missing data unless you include unknowns. Counts reflect all the other filters. A job can belong to several roles.
 
@@ -32,9 +37,9 @@ The first refresh establishes a baseline. Click **new since your last visit** to
 
 **Sources** lists the companies, platforms, collection methods, request URLs and last check results. See the [contribution guide](sources/README.md) and [provider limits](lib/providers/README.md). A failed or incomplete check keeps earlier postings available. A successful full check retires missing listings from the results.
 
-The server listens on loopback for one user. It creates `~/.local/share/findchamba/catalog.sqlite` on first use. To change the path, set `FINDCHAMBA_CATALOG_DB` to an absolute path outside the repository. Run one server per catalog. Job details, opened status and hidden jobs stay local. Stored postings remain in the database after they close.
+The server listens on loopback for one user. It creates `~/.local/share/findchamba/catalog.sqlite` on first use. To change the path, set `FINDCHAMBA_CATALOG_DB` to an absolute path outside the repository. Run one server per catalog. Job details and opened, applied and dismissed flags stay local. Stored postings remain in the database after they close.
 
-This version starts fresh. It leaves the previous `findchamba.sqlite`, its credentials and any `FINDCHAMBA_DB` override alone. There is no account or application tracking in this version.
+This version starts fresh. It leaves the previous `findchamba.sqlite`, its credentials and any `FINDCHAMBA_DB` override alone.
 
 ## Verification
 

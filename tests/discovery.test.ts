@@ -40,7 +40,14 @@ it('syncs without filters, reuses pages, and keeps discovery independent of open
   const { id, discovered } = results.items[0]
   review(db, id, 'open')
   review(db, id, 'dismiss')
-  expect(query({ view: 'hidden' }).total).toBe(1)
+  expect(query({})).toMatchObject({ total: 1, hidden: 1, items: [{ dismissed: false }] })
+  expect(query({ showDismissed: true })).toMatchObject({
+    total: 2,
+    hidden: 1,
+    facets: { level: { Junior: 1, Unknown: 1 } },
+  })
+  expect(query({ ...filter, showDismissed: true }).items).toMatchObject([{ id, dismissed: true }])
+  expect(query({ country: 'DE', showDismissed: true })).toMatchObject({ total: 0, hidden: 0 })
   await execute(db, start(db)!, fetcher, directory)
   expect(fetcher).toHaveBeenCalledTimes(1)
   db.$client.close()
@@ -96,6 +103,14 @@ it('counts new vacancies once across boards and never combines their separate fi
   expect(results).toMatchObject({ total: 1, fresh: 1 })
   expect(detail(db, results.items[0].id)?.sources).toHaveLength(2)
   expect(browse(db, { ...defaults, role: ['Frontend'], level: ['Junior'] }, 20, 0).total).toBe(0)
+  review(db, results.items[0].id, 'dismiss')
+  const newJobs = { ...defaults, view: 'new' } as const
+  expect(browse(db, newJobs, 20, 0)).toMatchObject({ total: 0, fresh: 0, hidden: 1 })
+  expect(browse(db, { ...newJobs, showDismissed: true }, 20, 0)).toMatchObject({
+    total: 1,
+    fresh: 1,
+    hidden: 1,
+  })
 })
 
 it('leaves legacy databases untouched and recovers an interrupted refresh on restart', () => {

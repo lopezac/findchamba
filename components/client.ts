@@ -1,4 +1,4 @@
-import { providers, type CareerCode } from '@/lib/model'
+import { providers, type CareerCode, type ReviewAction } from '@/lib/model'
 export const platform = (board: string) => providers[board.split(':')[0] as CareerCode]
 export async function get<T>(url: string, options?: RequestInit): Promise<T> {
   const response = await fetch(url, { cache: 'no-store', ...options })
@@ -10,7 +10,7 @@ export async function get<T>(url: string, options?: RequestInit): Promise<T> {
     )
   return response.json()
 }
-export async function review(id: number, action: 'open' | 'dismiss' | 'restore') {
+export async function review(id: number, action: ReviewAction) {
   const response = await fetch('/api/jobs/' + id, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

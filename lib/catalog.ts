@@ -2,7 +2,14 @@ import { createHash } from 'node:crypto'
 import { eq, sql } from 'drizzle-orm'
 import { sqliteTable, integer, text } from 'drizzle-orm/sqlite-core'
 import { classify } from './match'
-import { boardKey, isBlocked, InputError, type Company, type Posting } from './model'
+import {
+  boardKey,
+  isBlocked,
+  InputError,
+  type Company,
+  type Posting,
+  type ReviewAction,
+} from './model'
 import type { DB } from './db'
 
 const jobs = sqliteTable('job', {
@@ -11,6 +18,7 @@ const jobs = sqliteTable('job', {
   discovered: integer().notNull(),
   opened: integer({ mode: 'boolean' }).notNull().default(false),
   dismissed: integer({ mode: 'boolean' }).notNull().default(false),
+  applied: integer({ mode: 'boolean' }).notNull().default(false),
 })
 export type Facts = Omit<Posting, 'description' | 'key' | 'url' | 'expires'> &
   ReturnType<typeof classify>
@@ -20,6 +28,7 @@ export type Card = Facts & {
   discovered: number
   opened: boolean
   dismissed: boolean
+  applied: boolean
   seen: number
 }
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
@@ -97,12 +106,15 @@ export function recordBatch(db: DB, run: number, company: Company, posts: Postin
     .immediate()
 }
 
-export function review(db: DB, id: number, action: 'open' | 'dismiss' | 'restore') {
-  return db
-    .update(jobs)
-    .set(action === 'open' ? { opened: true } : { dismissed: action === 'dismiss' })
-    .where(eq(jobs.id, id))
-    .run().changes
+const changes = {
+  open: { opened: true },
+  dismiss: { dismissed: true },
+  restore: { dismissed: false },
+  apply: { applied: true },
+  unapply: { applied: false },
+}
+export function review(db: DB, id: number, action: ReviewAction) {
+  return db.update(jobs).set(changes[action]).where(eq(jobs.id, id)).run().changes
 }
 
 export function detail(db: DB, id: number) {

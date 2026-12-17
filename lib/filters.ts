@@ -33,16 +33,22 @@ export const filterSchema = z.object({
     .default(''),
   posted: z.enum(Object.keys(periods) as (keyof typeof periods)[]).default(''),
   order: z.enum(['posted', 'discovered']).default('posted'),
-  view: z.enum(['all', 'new', 'hidden']).default('all'),
+  view: z.enum(['all', 'new']).default('all'),
+  showDismissed: z.boolean().default(false),
+  showApplied: z.boolean().default(false),
   unknownCountry: z.boolean().default(false),
   unknownDate: z.boolean().default(false),
 })
 export type Filters = z.infer<typeof filterSchema>
 export const defaults = filterSchema.parse({})
 export function readFilters(params: URLSearchParams) {
+  const view = params.get('view') ?? defaults.view
   return filterSchema.safeParse({
     ...Object.fromEntries(params),
     ...Object.fromEntries(groups.map((key) => [key, params.getAll(key)])),
+    view: view === 'hidden' ? 'all' : view,
+    showDismissed: view === 'hidden' || params.get('showDismissed') === '1',
+    showApplied: params.get('showApplied') === '1',
     unknownCountry: params.has('country') && params.get('unknownCountry') === '1',
     unknownDate: params.has('posted') && params.get('unknownDate') === '1',
   })

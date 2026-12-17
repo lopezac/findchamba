@@ -5,7 +5,7 @@ import { dirname, join, isAbsolute } from 'node:path'
 import { homedir } from 'node:os'
 import { careerCodes } from './model'
 
-const migrations = ['001-catalog.sql']
+const migrations = ['001-catalog.sql', '002-applied.sql']
 export function openDatabase(path: string) {
   if (!isAbsolute(path)) throw Error('Use an absolute path for FINDCHAMBA_CATALOG_DB')
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 })

@@ -1,7 +1,6 @@
 'use client'
-import Link from 'next/link'
 import { useEffect, useState } from 'react'
-import { ArrowLeft, ArrowUpRight, ChevronDown, Search } from 'lucide-react'
+import { ArrowUpRight, ChevronDown, Search } from 'lucide-react'
 import { careerCodes, providers } from '@/lib/model'
 import type { Source } from '@/lib/runner'
 import { get, dateTime } from '@/components/client'
@@ -39,10 +38,6 @@ export default function Sources() {
     <main className="sources">
       <div className="title-row">
         <h1>Sources</h1>
-        <Link href="/" className="back">
-          <ArrowLeft size={16} />
-          Jobs
-        </Link>
       </div>
       <p className="muted">
         {sources.length} company boards across {careerCodes.length} platforms.{' '}
@@ -66,7 +61,13 @@ export default function Sources() {
       </label>
       {error && <p role="alert">{error}</p>}
       {!visible.length && !!sources.length && <p>No matching sources.</p>}
-      <div className="panel">
+      <div className="panel" hidden={!visible.length}>
+        <div className="source-header">
+          <span>Company</span>
+          <span>Platform</span>
+          <span className="source-method">Method</span>
+          <span>Status</span>
+        </div>
         {visible.map((c) => {
           const provider = providers[c.provider]
           return (
@@ -74,7 +75,7 @@ export default function Sources() {
               <summary>
                 <strong>{c.name}</strong>
                 <span>{provider.name}</span>
-                <small>{provider.method}</small>
+                <small className="source-method">{provider.method}</small>
                 {c.status?.error ? <em>Failed</em> : c.status?.partial ? <em>Partial</em> : null}
                 <ChevronDown size={16} />
               </summary>

@@ -12,10 +12,12 @@ export function GET(request: Request) {
     .object({
       since: z.coerce.number().int().nonnegative().default(0),
       offset: z.coerce.number().int().nonnegative().default(0),
+      limit: z.coerce.number().int().positive().optional(),
     })
     .safeParse(Object.fromEntries(params))
   if (!filters.success || !args.success) return new Response(null, { status: 400 })
-  return Response.json(browse(database(), filters.data, args.data.since, args.data.offset), {
+  const { since, offset, limit } = args.data
+  return Response.json(browse(database(), filters.data, since, offset, limit), {
     headers: { 'Cache-Control': 'no-store' },
   })
 }
