@@ -34,7 +34,6 @@ export default function Jobs() {
   const [error, fail] = useState('')
   const [revision, update] = useState(0)
   const since = useRef(0)
-  const sequence = useRef(0)
   const run = status?.run
   const busy = starting || (!!run && !run.finished)
 
@@ -130,19 +129,31 @@ export default function Jobs() {
     params.set('since', String(since.current))
     // Fetch the visible range together so a refresh or dismissal can't shift jobs between batches.
     params.set('limit', String(limit))
-    const token = ++sequence.current
-    get<Results>('/api/jobs?' + params)
-      .then((result) => {
-        if (sequence.current !== token) return
+    const controller = new AbortController()
+    const { signal } = controller
+    let timer: ReturnType<typeof setTimeout>
+    async function loadJobs() {
+      try {
+        const result = await get<Results>('/api/jobs?' + params, { signal })
+        if (signal.aborted) return
         setLoadError('')
         select((current) =>
           current && result.items.some((item) => item.id === current.id) ? current : undefined,
         )
         load(result)
-      })
-      .catch((e) => {
-        if (sequence.current === token) setLoadError(e.message)
-      })
+      } catch (e) {
+        if (!signal.aborted) setLoadError(e instanceof Error ? e.message : 'Could not load jobs.')
+      } finally {
+        // A single source can commit batches for minutes. Let slow searches finish
+        // before scheduling the next one, independently of the progress indicator.
+        if (!signal.aborted && run?.finished === null) timer = setTimeout(loadJobs, 4000)
+      }
+    }
+    void loadJobs()
+    return () => {
+      controller.abort()
+      clearTimeout(timer)
+    }
   }, [filters, limit, run?.done, run?.finished, revision])
   useEffect(() => {
     if (!notice) return
@@ -176,7 +187,12 @@ export default function Jobs() {
     }
   }
   const refreshButton = (
-    <button className="primary" disabled={busy} onClick={refresh}>
+    <button
+      className="primary"
+      disabled={busy}
+      onClick={refresh}
+      title="Check HiringRoom and download changed snapshots (about 540 MB for all seven)"
+    >
       <RefreshCw size={16} className={busy ? 'spin' : ''} />
       {busy ? 'Refreshing' : 'Refresh jobs'}
     </button>
@@ -221,12 +237,12 @@ export default function Jobs() {
             {busy ? (
               <>
                 <span className="dot" />
-                Checking boards · {run?.done ?? 0} of {status.total}
+                {run?.activity ?? 'Checking sources'} · {run?.done ?? 0} of {status.total} complete
               </>
             ) : (
               <>
                 <Building2 size={15} />
-                {status.total} company boards
+                {status.platforms} platforms
                 {!!run?.checked && (
                   <span tabIndex={0} data-tooltip={dateTime(run.checked)}>
                     {' '}
@@ -242,7 +258,7 @@ export default function Jobs() {
                 data-tooltip={
                   run.interrupted || run.failed
                     ? undefined
-                    : `Results from ${run.partial} company ${run.partial === 1 ? 'board' : 'boards'} may be incomplete. See Sources for details.`
+                    : `Results from ${run.partial} ${run.partial === 1 ? 'source' : 'sources'} may be incomplete. See Sources for details.`
                 }
               >
                 {run.interrupted
@@ -284,7 +300,7 @@ export default function Jobs() {
         <section className="panel empty first">
           <Lookout />
           <h2>Find your next role</h2>
-          <p>Refresh to load tech jobs directly from company career pages.</p>
+          <p>Refresh to download seven daily snapshots (about 540 MB) and check HiringRoom.</p>
           {refreshButton}
         </section>
       ) : (
@@ -305,7 +321,7 @@ export default function Jobs() {
               <div className="empty">
                 <h2>
                   {busy
-                    ? 'Checking company boards…'
+                    ? 'Checking sources…'
                     : !data.available
                       ? 'No jobs loaded yet'
                       : 'No matching jobs'}
@@ -393,6 +409,7 @@ export default function Jobs() {
                     <JobDetails
                       id={item.id}
                       board={item.board}
+                      sourceKey={item.sourceKey}
                       hidden={item.dismissed}
                       toggle={toggleDismissed}
                       applied={item.applied}

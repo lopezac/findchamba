@@ -7,11 +7,17 @@ import {
   boardKey,
   careerCodes,
   careerLink,
+  providers,
+  snapshotCodes,
+  snapshotBoard,
+  snapshotPlatforms,
+  type SnapshotCode,
   type CareerCode,
   type Company,
   InputError,
 } from './model'
 import { careers as adapters } from './providers/careers'
+import { manifestUrl, syncSnapshots } from './providers/stapply'
 import type { Page } from './providers/shared'
 type Cached = { page: Page; seen: number }
 type Gate = { retry_after: number; next_request: number }
@@ -154,22 +160,29 @@ async function syncBoard(ctx: Context, run: number, company: Company) {
     .immediate()
 }
 
-export async function execute(db: DB, run: number, request = fetch, directory = companies) {
+export async function execute(
+  db: DB,
+  run: number,
+  request = fetch,
+  directory?: Company[],
+  snapshots: SnapshotCode[] = directory ? [] : snapshotCodes,
+) {
   const ctx = { db, request }
-  const results = await Promise.allSettled(
-    careerCodes.map(async (code) => {
-      for (const c of directory) if (c.provider === code) await syncBoard(ctx, run, c)
+  const results = await Promise.allSettled([
+    ...(snapshots.length ? [syncSnapshots(db, run, request, snapshots)] : []),
+    ...careerCodes.map(async (code) => {
+      for (const c of directory ?? companies) if (c.provider === code) await syncBoard(ctx, run, c)
     }),
-  )
+  ])
   db.$client
-    .prepare('UPDATE refresh SET finished=?, interrupted=? WHERE id=?')
+    .prepare('UPDATE refresh SET activity=NULL, finished=?, interrupted=? WHERE id=?')
     .run(Date.now(), Number(results.some((r) => r.status === 'rejected')), run)
 }
 
 export function progress(db: DB) {
   const row = db.$client
     .prepare(
-      `SELECT r.id,r.finished,r.started,r.interrupted,count(b.board) AS done,count(b.error) AS failed,
+      `SELECT r.id,r.finished,r.started,r.activity,r.interrupted,count(b.board) AS done,count(b.error) AS failed,
     coalesce(sum(b.partial),0) AS partial, max(b.checked) AS checked
     FROM refresh r LEFT JOIN board_status b ON b.refresh_id=r.id WHERE r.id=(SELECT max(id) FROM refresh)
     GROUP BY r.id`,
@@ -177,6 +190,7 @@ export function progress(db: DB) {
     .get() as
     | {
         id: number
+        activity: string | null
         finished: number | null
         started: number
         interrupted: number
@@ -186,7 +200,11 @@ export function progress(db: DB) {
         checked: number | null
       }
     | undefined
-  return { run: row ?? null, total: companies.length }
+  return {
+    run: row ?? null,
+    total: companies.length + snapshotCodes.length,
+    platforms: new Set([...snapshotCodes, ...companies.map((c) => c.provider)]).size,
+  }
 }
 export type Progress = ReturnType<typeof progress>
 export function sources(db: DB) {
@@ -197,12 +215,34 @@ export function sources(db: DB) {
     partial: number
   }[]
   const byBoard = new Map(rows.map((row) => [row.board, row]))
-  return companies.map((c) => ({
-    ...c,
-    key: boardKey(c),
-    url: careerLink(c),
-    endpoint: adapters[c.provider].url(c.board, '1').href,
-    status: byBoard.get(boardKey(c)),
-  }))
+  const imported = db.$client.prepare('SELECT rows FROM snapshot WHERE provider=?').pluck()
+  return [
+    ...snapshotCodes.map((code) => ({
+      name: 'ats-scrapers',
+      board: code,
+      platform: snapshotPlatforms[code],
+      method: 'Stapply snapshot',
+      key: snapshotBoard(code),
+      url: 'https://data.stapply.ai/',
+      endpoint: manifestUrl,
+      documentation: 'https://github.com/kalil0321/ats-scrapers',
+      rows: imported.get(code) as number | undefined,
+      snapshot: true,
+      status: byBoard.get(snapshotBoard(code)),
+    })),
+    ...companies.map((c) => ({
+      name: c.name,
+      board: c.board,
+      platform: providers[c.provider].name,
+      method: providers[c.provider].method,
+      key: boardKey(c),
+      url: careerLink(c),
+      endpoint: adapters[c.provider].url(c.board, '1').href,
+      documentation: providers[c.provider].documentation,
+      rows: undefined,
+      snapshot: false,
+      status: byBoard.get(boardKey(c)),
+    })),
+  ]
 }
 export type Source = ReturnType<typeof sources>[number]

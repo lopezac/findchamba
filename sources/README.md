@@ -1,8 +1,8 @@
 # Contributing sources
 
-The read-only Sources page and the refresh process use the same [company directory](companies.json) and [platform list](providers.json). A company can have boards on several platforms. The original directory drew on job-radar, Remote Rocketship and remoteintech/remote-jobs.
+The read-only Sources page and refresh process share the [snapshot list](../lib/model.ts) and [direct board directory](companies.json). Stapply provides Greenhouse, Ashby, Lever, Breezy HR, Recruitee, Teamtailor and Workable through [ats-scrapers](https://github.com/kalil0321/ats-scrapers). Contribute missing employers to its [company lists](https://github.com/kalil0321/ats-scrapers/tree/main/ats-companies). FindChamba maintains HiringRoom boards locally. Review [access and retention](../lib/providers/README.md) before changing coverage.
 
-## Add a company
+## Add a direct board
 
 1. Follow the employer’s official careers link to its public board. Find its platform in [providers.json](providers.json). The part represented by `{board}` is the board identifier. Preserve its case.
 2. Check the [adapter endpoint](../lib/providers/README.md) manually. Verify that it belongs to the employer and the adapter reads it. An empty board is fine.
@@ -16,7 +16,7 @@ The read-only Sources page and the refresh process use the same [company directo
 
 Restart the dev server or rebuild production to load a changed directory. Open Sources to inspect the entry. Click Refresh jobs to fetch listings.
 
-## Add a platform
+## Add a direct platform
 
 Check the provider’s access terms first. Add its name, collection method, public URL template and documentation link to [providers.json](providers.json). Implement its typed adapter in [careers.ts](../lib/providers/careers.ts), with a fixed host, bounded requests and Zod validation. Document attribution, retention, limits and incomplete coverage in the [provider guide](../lib/providers/README.md). Add a synthetic response to the [provider tests](../tests/providers.test.ts) and follow the [verification steps](../README.md#verification).
 

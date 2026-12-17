@@ -4,6 +4,6 @@ const config: NextConfig = {
   experimental: { agentUpgrade: false },
   turbopack: { root: process.cwd() },
   devIndicators: false,
-  serverExternalPackages: ['better-sqlite3'],
+  serverExternalPackages: ['better-sqlite3', '@duckdb/node-api'],
 }
 export default config

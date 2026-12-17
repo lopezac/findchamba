@@ -1,5 +1,16 @@
-import { providers, type CareerCode, type ReviewAction } from '@/lib/model'
-export const platform = (board: string) => providers[board.split(':')[0] as CareerCode]
+import {
+  snapshotPlatforms,
+  type SnapshotCode,
+  providers,
+  type CareerCode,
+  type ReviewAction,
+} from '@/lib/model'
+export function platform(board: string) {
+  const [code, source] = board.split(':')
+  return source === '@stapply'
+    ? { name: snapshotPlatforms[code as SnapshotCode] + ' via Stapply' }
+    : providers[code as CareerCode]
+}
 export async function get<T>(url: string, options?: RequestInit): Promise<T> {
   const response = await fetch(url, { cache: 'no-store', ...options })
   if (!response.ok)

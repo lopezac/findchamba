@@ -796,30 +796,67 @@ aside .tags span:first-child {
 .sources .title-row {
   margin-bottom: 7px;
 }
+.sources .toolbar {
+  margin-top: 12px;
+}
 .sources .lookup {
-  margin: 12px 0 0;
+  margin: 0;
+  flex: 1 1 320px;
+  min-width: 0;
   height: 44px;
 }
-.sources .lookup ~ * {
+.source-status {
+  position: relative;
+}
+.source-status select {
+  appearance: none;
+  height: 44px;
+  padding-right: 36px;
+  font-family: inherit;
+  font-weight: 550;
+  cursor: pointer;
+}
+.source-status select:not(.selected) {
+  color: inherit;
+}
+.source-status svg {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.sources .toolbar ~ * {
   margin-block: 16px 0;
 }
 .source-header,
 .sources summary {
   display: grid;
-  grid-template-columns: 1fr 8em 13em 3.5em 16px;
+  grid-template-columns: 1fr 8em 13em 6em 16px;
   gap: 18px;
   align-items: center;
   padding: 15px 20px;
 }
 .source-header {
-  padding-block: 10px;
+  padding-block: 0;
   background: var(--soft);
   border-bottom: 1px solid var(--line);
   color: var(--muted);
   font-weight: 600;
 }
-.source-header span {
+.source-header button {
+  height: 42px;
+  justify-content: flex-start;
+  gap: 4px;
   font-size: 13px;
+  font-weight: inherit;
+  outline-offset: -2px;
+}
+.source-header button:has(svg) {
+  color: var(--green);
+}
+.source-platform {
+  display: contents;
 }
 .sources summary {
   cursor: pointer;
@@ -1039,17 +1076,46 @@ em {
   .description {
     font-size: 15px;
   }
-  .source-header,
+  .source-header {
+    grid-template-columns: 1.2fr 1.1fr 1fr 0.9fr;
+    padding-inline: 12px;
+    gap: 4px;
+  }
+  .source-header button {
+    gap: 2px;
+    font-size: clamp(12px, 3.6vw, 13px);
+  }
   .sources summary {
-    grid-template-columns: 1fr 6.5em 3.5em 16px;
+    grid-template-columns: 1fr auto 16px;
     font-size: 14px;
     padding-inline: 12px;
-    gap: 8px;
+    gap: 2px 8px;
   }
-  .source-method {
-    display: none;
+  .source-platform {
+    grid-area: 2 / 1 / 3 / -1;
+    display: block;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .source-platform small {
+    font-size: inherit;
+  }
+  .source-platform small::before {
+    content: ' · ';
   }
   .sources details div {
     padding: 0 12px 13px;
+  }
+}
+@media (max-width: 520px) {
+  .sources .lookup input::placeholder {
+    font-size: 14px;
+  }
+  .sources .lookup,
+  .source-status {
+    flex-basis: 100%;
+  }
+  .source-status select {
+    width: 100%;
   }
 }

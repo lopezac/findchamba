@@ -25,6 +25,7 @@ export type Facts = Omit<Posting, 'description' | 'key' | 'url' | 'expires'> &
 export type Card = Facts & {
   id: number
   board: string
+  sourceKey: string
   discovered: number
   opened: boolean
   dismissed: boolean
@@ -58,33 +59,48 @@ function vacancyKey(raw: string) {
 
 // Commit small groups so browsing can continue even during a large board refresh.
 export function recordBatch(db: DB, run: number, company: Company, posts: Posting[], seen: number) {
-  const board = boardKey(company)
+  writeBatch(
+    db,
+    run,
+    boardKey(company),
+    posts
+      .filter((p) => !isBlocked(p.employer))
+      .map((post) => ({
+        post: { ...post, employer: company.name },
+        seen,
+      })),
+  )
+}
+
+export type Listing = { post: Posting; seen: number; fingerprint?: string }
+export function writeBatch(db: DB, run: number, board: string, batch: Listing[]) {
   const conn = db.$client
   const lookup = conn.prepare('SELECT job_id FROM listing WHERE board=? AND source_key=?').pluck()
   const find = conn.prepare('SELECT id FROM job WHERE vacancy=?').pluck()
   const create = conn.prepare('INSERT INTO job(vacancy,discovered) VALUES (?,?)')
   const write =
-    conn.prepare(`INSERT INTO listing(board,source_key,job_id,url,facts,description,seen,expires,refresh_id)
-    VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(board,source_key) DO UPDATE SET
+    conn.prepare(`INSERT INTO listing(board,source_key,job_id,url,facts,description,seen,expires,refresh_id,fingerprint)
+    VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(board,source_key) DO UPDATE SET
     url=excluded.url, facts=excluded.facts, description=excluded.description,
-    seen=excluded.seen, expires=excluded.expires,refresh_id=excluded.refresh_id,active=1`)
-  const rows = posts
-    .filter((p) => !isBlocked(p.employer))
-    .map((p) => {
-      const { key, url, description, expires, ...data } = p
-      const facts: Facts = { ...data, employer: company.name, ...classify(p) }
-      return {
-        key: key ? 'id:' + key : 'url:' + normalizeUrl(url),
-        url,
-        description,
-        expires,
-        facts: JSON.stringify(facts),
-      }
-    })
+    seen=excluded.seen, expires=excluded.expires,refresh_id=excluded.refresh_id,fingerprint=excluded.fingerprint,active=1`)
+  const rows = batch.map(({ post: p, seen, fingerprint }) => {
+    const { key, url, description, expires, ...data } = p
+    const facts: Facts = { ...data, ...classify(p) }
+    return {
+      seen,
+      fingerprint,
+      vacancy: vacancyKey(p.postingUrl ?? url),
+      key: key ? 'id:' + key : 'url:' + normalizeUrl(url),
+      url,
+      description,
+      expires,
+      facts: JSON.stringify(facts),
+    }
+  })
   conn
     .transaction(() => {
       for (const row of rows) {
-        const vacancy = vacancyKey(row.url)
+        const vacancy = row.vacancy
         const previous = lookup.get(board, row.key) as number | undefined
         const shared = find.get(vacancy) as number | undefined
         if (previous && shared && previous !== shared)
@@ -97,9 +113,10 @@ export function recordBatch(db: DB, run: number, company: Company, posts: Postin
           row.url,
           row.facts,
           row.description,
-          seen,
+          row.seen,
           row.expires ?? null,
           run,
+          row.fingerprint ?? null,
         )
       }
     })
@@ -122,13 +139,14 @@ export function detail(db: DB, id: number) {
   if (!job) return null
   const sources = db.all<{
     board: string
+    sourceKey: string
     url: string
     description: string
     seen: number
     facts: string
     active: number
   }>(sql`
-    SELECT board,url,description,seen,facts, active AND (expires IS NULL OR expires > ${Date.now()}) AS active
+    SELECT board,source_key AS sourceKey,url,description,seen,facts, active AND (expires IS NULL OR expires > ${Date.now()}) AS active
     FROM listing WHERE job_id=${id} ORDER BY active DESC, seen DESC, board`)
   return {
     ...job,

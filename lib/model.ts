@@ -2,6 +2,18 @@ import { z } from 'zod'
 import providers from '../sources/providers.json'
 
 export { providers }
+export const snapshotPlatforms = {
+  greenhouse: 'Greenhouse',
+  ashby: 'Ashby',
+  lever: 'Lever',
+  breezy: 'Breezy HR',
+  recruitee: 'Recruitee',
+  teamtailor: 'Teamtailor',
+  workable: 'Workable',
+}
+export type SnapshotCode = keyof typeof snapshotPlatforms
+export const snapshotCodes = Object.keys(snapshotPlatforms) as SnapshotCode[]
+export const snapshotBoard = (code: SnapshotCode) => code + ':@stapply'
 export type CareerCode = keyof typeof providers
 export const careerCodes = Object.keys(providers) as CareerCode[]
 export type Company = { name: string; provider: CareerCode; board: string }
@@ -16,6 +28,7 @@ export class InputError extends Error {}
 export type Posting = {
   key?: string
   url: string
+  postingUrl?: string
   title: string
   employer: string
   description: string

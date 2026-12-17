@@ -22,6 +22,7 @@ export function Mark({ name }: { name: string }) {
 type Props = {
   id: number
   board: string
+  sourceKey: string
   hidden: boolean
   toggle: () => void
   applied: boolean
@@ -32,6 +33,7 @@ type Props = {
 export function JobDetails({
   id,
   board,
+  sourceKey,
   hidden,
   toggle,
   applied,
@@ -57,7 +59,7 @@ export function JobDetails({
       active = false
     }
   }, [id, onOpened])
-  const listing = job?.sources.find((s) => s.board === board)
+  const listing = job?.sources.find((s) => s.board === board && s.sourceKey === sourceKey)
   const facts = listing?.facts
   function markApplied() {
     if (!applied) onApply(true)
@@ -123,8 +125,13 @@ export function JobDetails({
             {date(job.discovered)}
             <h4>Sources</h4>
             {job.sources.map((s) => (
-              <div key={s.board + s.url}>
-                <a className="external" target="_blank" rel="noreferrer" href={s.url}>
+              <div key={s.board + s.sourceKey}>
+                <a
+                  className="external"
+                  target="_blank"
+                  rel="noreferrer"
+                  href={s.facts.postingUrl ?? s.url}
+                >
                   {platform(s.board).name} <ExternalLink size={13} />
                 </a>
                 <small>
