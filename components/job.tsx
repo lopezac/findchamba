@@ -1,8 +1,9 @@
 'use client'
 import { useState, useEffect } from 'react'
-import { ArrowUpRight, ChevronUp, Flag, Undo2, ExternalLink } from 'lucide-react'
+import { ArrowUpRight, ChevronUp, Clock3, Flag, Undo2, ExternalLink } from 'lucide-react'
 import type { Detail } from '@/lib/catalog'
 import { date, dateTime, platform, get, review } from './client'
+import { RelativeTime } from './relative-time'
 export function Mark({ name }: { name: string }) {
   const initials = name
     .trim()
@@ -97,6 +98,14 @@ export function JobDetails({
             ) : (
               <span>This posting is no longer listed.</span>
             )}
+            {listing.active && (
+              <small className="listing-age">
+                <Clock3 size={14} aria-hidden />
+                <span>
+                  Seen on {platform(listing.board).name} <RelativeTime time={listing.seen} />
+                </span>
+              </small>
+            )}
             {applied && (
               <button className="text" onClick={() => onApply(false)}>
                 <Undo2 size={16} />
@@ -141,10 +150,10 @@ export function JobDetails({
                   rel="noreferrer"
                   href={s.facts.postingUrl ?? s.url}
                 >
-                  {platform(s.board).name} <ExternalLink size={13} />
+                  {platform(s.board).credit} <ExternalLink size={13} />
                 </a>
                 <small>
-                  {s.active ? 'Checked' : 'Last seen'} {dateTime(s.seen)}
+                  {s.active ? 'Seen' : 'Last seen'} {dateTime(s.seen)}
                 </small>
               </div>
             ))}

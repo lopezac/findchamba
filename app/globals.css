@@ -880,6 +880,17 @@ aside .tags span {
   display: grid;
   gap: 12px;
 }
+.listing-age {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: -4px;
+  font-size: 13px;
+}
+.listing-age time {
+  white-space: nowrap;
+}
 .description {
   grid-area: description;
   white-space: pre-line;

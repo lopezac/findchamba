@@ -10,6 +10,7 @@ import type { BlacklistChange } from '@/lib/blacklist'
 import { employerKey, type ReviewAction } from '@/lib/model'
 import { get, review, saveBlacklist, age, date, dateTime, platform } from '@/components/client'
 import { JobDetails, Mark } from '@/components/job'
+import { RelativeTime } from '@/components/relative-time'
 import { Toolbar } from '@/components/filters'
 import { Lookout } from '@/components/lookout'
 
@@ -262,10 +263,9 @@ export default function Jobs() {
               <>
                 <Building2 size={15} />
                 {status.platforms} platforms
-                {!!run?.checked && (
-                  <span tabIndex={0} data-tooltip={dateTime(run.checked)}>
-                    {' '}
-                    · Updated {age(run.checked).toLowerCase()}
+                {!!run?.finished && !run.interrupted && run.done > run.failed && (
+                  <span>
+                    · Refreshed <RelativeTime time={run.finished} />
                   </span>
                 )}
               </>
@@ -401,6 +401,7 @@ export default function Jobs() {
                   </button>
                   {expanded && (
                     <JobDetails
+                      key={JSON.stringify([item.board, item.sourceKey, item.seen])}
                       id={item.id}
                       board={item.board}
                       sourceKey={item.sourceKey}

@@ -8,13 +8,12 @@ import {
 } from '@/lib/model'
 export function platform(board: string) {
   const [code, source] = board.split(':')
-  if (source === '@stapply')
-    return {
-      name: snapshotPlatforms[code as SnapshotCode] + ' via Stapply',
-      source: 'ats-scrapers',
-    }
+  if (source === '@stapply') {
+    const name = snapshotPlatforms[code as SnapshotCode]
+    return { name, credit: name + ' via Stapply', source: 'ats-scrapers' }
+  }
   const { name } = providers[code as CareerCode]
-  return { name, source: name }
+  return { name, credit: name, source: name }
 }
 export async function get<T>(url: string, options?: RequestInit): Promise<T> {
   const response = await fetch(url, { cache: 'no-store', ...options })
