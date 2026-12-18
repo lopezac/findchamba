@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import directory from '../sources/companies.json'
-import { boardKey, careerCodes, careerLink, isBlocked, link, providers } from './model'
+import { boardKey, careerCodes, careerLink, link, providers } from './model'
 
 for (const provider of Object.values(providers)) {
   z.object({
@@ -19,12 +19,10 @@ const company = z
   })
   .refine(
     (c) =>
-      !isBlocked(c.name) &&
-      !isBlocked(c.board) &&
       link.safeParse(careerLink(c)).success &&
       (c.provider !== 'hiringroom' ||
         /^(?!(?:www|api)$)[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?$/i.test(c.board)),
-    'Invalid or blocked company board',
+    'Invalid company board',
   )
 
 export const companyList = z

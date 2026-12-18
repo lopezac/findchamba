@@ -22,8 +22,11 @@ export const careerLink = (c: Company) => providers[c.provider].boardUrl.replace
 export const link = z.url({ protocol: /^https?$/ })
 export const reviewAction = z.enum(['open', 'dismiss', 'restore', 'apply', 'unapply'])
 export type ReviewAction = z.infer<typeof reviewAction>
-export const isBlocked = (name: string) =>
-  /bairesdev|chelsealabs/.test(name.toLowerCase().replace(/[^a-z]/g, ''))
+export const employerKey = (name: string) =>
+  name
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]/gu, '')
 export class InputError extends Error {}
 export type Posting = {
   key?: string

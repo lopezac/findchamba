@@ -1,6 +1,6 @@
 'use client'
 import { useState, useEffect } from 'react'
-import { ArrowUpRight, ChevronUp, Undo2, ExternalLink } from 'lucide-react'
+import { ArrowUpRight, ChevronUp, Flag, Undo2, ExternalLink } from 'lucide-react'
 import type { Detail } from '@/lib/catalog'
 import { date, dateTime, platform, get, review } from './client'
 export function Mark({ name }: { name: string }) {
@@ -23,6 +23,8 @@ type Props = {
   id: number
   board: string
   sourceKey: string
+  blacklistReason?: string
+  toggleBlacklist: () => void
   hidden: boolean
   toggle: () => void
   applied: boolean
@@ -34,6 +36,8 @@ export function JobDetails({
   id,
   board,
   sourceKey,
+  blacklistReason,
+  toggleBlacklist,
   hidden,
   toggle,
   applied,
@@ -99,6 +103,11 @@ export function JobDetails({
                 Undo applied
               </button>
             )}
+            {blacklistReason && <p className="blacklist-reason">{blacklistReason}</p>}
+            <button className="text" onClick={toggleBlacklist}>
+              <Flag size={16} />
+              {blacklistReason === undefined ? 'Blacklist company' : 'Remove from blacklist'}
+            </button>
             {hidden && (
               <button className="text" onClick={toggle}>
                 <Undo2 size={16} />

@@ -1,3 +1,4 @@
+import type { BlacklistChange, blacklist } from '@/lib/blacklist'
 import {
   snapshotPlatforms,
   type SnapshotCode,
@@ -7,9 +8,13 @@ import {
 } from '@/lib/model'
 export function platform(board: string) {
   const [code, source] = board.split(':')
-  return source === '@stapply'
-    ? { name: snapshotPlatforms[code as SnapshotCode] + ' via Stapply' }
-    : providers[code as CareerCode]
+  if (source === '@stapply')
+    return {
+      name: snapshotPlatforms[code as SnapshotCode] + ' via Stapply',
+      source: 'ats-scrapers',
+    }
+  const { name } = providers[code as CareerCode]
+  return { name, source: name }
 }
 export async function get<T>(url: string, options?: RequestInit): Promise<T> {
   const response = await fetch(url, { cache: 'no-store', ...options })
@@ -20,6 +25,14 @@ export async function get<T>(url: string, options?: RequestInit): Promise<T> {
         : 'Could not reach the local catalog. Try again.',
     )
   return response.json()
+}
+export type Blacklist = ReturnType<typeof blacklist>
+export function saveBlacklist(change: BlacklistChange) {
+  return get<Blacklist>('/api/blacklist', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(change),
+  })
 }
 export async function review(id: number, action: ReviewAction) {
   const response = await fetch('/api/jobs/' + id, {

@@ -1,6 +1,6 @@
 import { load, type CheerioAPI } from 'cheerio/slim'
 import { z } from 'zod'
-import { InputError, isBlocked, type Posting } from '../model'
+import { InputError, type Posting } from '../model'
 import {
   clean,
   date,
@@ -55,7 +55,6 @@ function vacancy(href: string, board: string) {
 
 function legacy($: CheerioAPI, board: string): Page {
   const name = clean($('.Hero__brand').first().text()) || employer(board)
-  if (isBlocked(name)) return { jobs: [] }
   const jobs: Posting[] = []
   for (const element of $('.vacancyDataContainer a[href]')) {
     const card = $(element)
@@ -124,7 +123,7 @@ export function parseHiringRoom(raw: unknown, cursor: string, board: string): Pa
     })
     const page = Number(cursor)
     return {
-      jobs: jobs.filter((job) => !isBlocked(job.employer)),
+      jobs,
       partial: numberOfItems == null && jobs.length === pageSize,
       next: jobs.length && page * pageSize < (numberOfItems ?? 0) ? String(page + 1) : undefined,
     }

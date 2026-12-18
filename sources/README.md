@@ -12,7 +12,7 @@ The read-only Sources page and refresh process share the [snapshot list](../lib/
    { "name": "Example", "provider": "lever", "board": "example" }
    ```
 
-4. Run `npm test` and include the public careers link in your pull request. No code change is needed for an existing platform. The directory rejects duplicate platform and board pairs, unsafe identifiers and blocked employers.
+4. Run `npm test` and include the public careers link in your pull request. No code change is needed for an existing platform. The directory rejects duplicate platform and board pairs and unsafe identifiers.
 
 Restart the dev server or rebuild production to load a changed directory. Open Sources to inspect the entry. Click Refresh jobs to fetch listings.
 

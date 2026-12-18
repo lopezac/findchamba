@@ -2,14 +2,7 @@ import { createHash } from 'node:crypto'
 import { eq, sql } from 'drizzle-orm'
 import { sqliteTable, integer, text } from 'drizzle-orm/sqlite-core'
 import { classify } from './match'
-import {
-  boardKey,
-  isBlocked,
-  InputError,
-  type Company,
-  type Posting,
-  type ReviewAction,
-} from './model'
+import { boardKey, InputError, type Company, type Posting, type ReviewAction } from './model'
 import type { DB } from './db'
 
 const jobs = sqliteTable('job', {
@@ -63,12 +56,10 @@ export function recordBatch(db: DB, run: number, company: Company, posts: Postin
     db,
     run,
     boardKey(company),
-    posts
-      .filter((p) => !isBlocked(p.employer))
-      .map((post) => ({
-        post: { ...post, employer: company.name },
-        seen,
-      })),
+    posts.map((post) => ({
+      post: { ...post, employer: company.name },
+      seen,
+    })),
   )
 }
 

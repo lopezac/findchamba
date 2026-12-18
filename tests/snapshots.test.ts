@@ -12,13 +12,13 @@ import { snapshotCodes } from '../lib/model'
 import { manifestUrl, snapshotUrl } from '../lib/providers/stapply'
 import { execute, progress, sources, start } from '../lib/runner'
 
-async function fixture(file: string, rows: number, company = 'Example') {
+async function fixture(file: string, rows: number, company?: string) {
   const path = file + '.fixture'
   const instance = await DuckDBInstance.create(':memory:')
   const conn = await instance.connect()
   try {
     await conn.run(`COPY (SELECT 'ashby:'||i AS global_id,'ashby' AS ats_type,
-      'Junior Backend Engineer' AS title,'${company} '||i AS company,
+      'Junior Backend Engineer' AS title,${company ? `'${company}'` : "'Example '||i"} AS company,
       'https://example.org/jobs/'||i AS url,
       'https://example.org/apply/'||i||'?utm_source=original' AS apply_url,
       'LATAM' AS location,NULL::VARCHAR AS country_iso, 'TypeScript' AS description,
@@ -46,7 +46,7 @@ async function fixture(file: string, rows: number, company = 'Example') {
 it('streams verified snapshots, reuses completed files and retires absences only on a complete import', async () => {
   const { db, file } = temporary()
   const first = await fixture(file, 2)
-  const second = await fixture(file, 1, 'New Example')
+  const second = await fixture(file, 1, 'New Example 1')
   let data = first
   let info = first.info
   const request = vi.fn(async (url: RequestInfo | URL) => {
@@ -159,6 +159,65 @@ it('upgrades a populated catalog and preserves discovery and review flags across
         { board: 'ashby:example', active: false },
       ],
     })
+  } finally {
+    db.$client.close()
+  }
+})
+
+it('backfills employers and rechecks snapshots that previously skipped companies on upgrade', async () => {
+  const { file } = temporary()
+  const path = file + '.previous'
+  const { info, bytes } = await fixture(file, 1, 'BairesDev')
+  const old = new Database(path)
+  for (const migration of ['001-catalog.sql', '002-applied.sql', '003-snapshots.sql'])
+    old.exec(readFileSync('migrations/' + migration, 'utf8'))
+  // Early v3 installations had a stricter checksum column than the current v3 migration.
+  old.exec(`DROP TABLE snapshot;
+    CREATE TABLE snapshot (
+      provider TEXT PRIMARY KEY, checksum TEXT NOT NULL, generated INTEGER NOT NULL, rows INTEGER NOT NULL
+    ) STRICT;
+    PRAGMA user_version=3;
+    INSERT INTO refresh(id,started,finished) VALUES(1,1,5);
+    INSERT INTO job(id,discovered,opened,applied) VALUES(23,2,1,1);
+    INSERT INTO listing(board,source_key,job_id,url,facts,description,seen,refresh_id)
+    VALUES('hiringroom:example','id:one',23,'https://example.org/jobs/23',
+      '{"employer":"Anyone.AI","roles":["Backend"],"levels":[],"skills":[],"geo":{}}','',2,1)`)
+  old.prepare("INSERT INTO snapshot VALUES('ashby',?,1,1)").run(info.parquet_sha256)
+  old.close()
+  const db = openDatabase(path)
+  try {
+    expect(db.$client.prepare('SELECT * FROM snapshot').get()).toEqual({
+      provider: 'ashby',
+      checksum: null,
+      generated: 1,
+      rows: 1,
+    })
+    expect(browse(db, defaults, 0, 0)).toMatchObject({ total: 0, blacklisted: 1 })
+    const filters = { ...defaults, showBlacklisted: true }
+    expect(browse(db, filters, 0, 0).items).toMatchObject([
+      { id: 23, opened: true, applied: true, discovered: 2 },
+    ])
+    expect(browse(db, { ...filters, hideApplied: true }, 0, 0)).toMatchObject({
+      total: 0,
+      applied: 1,
+      blacklisted: 0,
+    })
+    await execute(
+      db,
+      start(db)!,
+      async (url) =>
+        String(url) === manifestUrl
+          ? Response.json({ generated_at: '2026-03-03T00:00:00Z', by_ats: { ashby: info } })
+          : new Response(new Uint8Array(bytes)),
+      [],
+      ['ashby'],
+    )
+    expect(progress(db).run?.failed).toBe(0)
+    expect(browse(db, defaults, 0, 0)).toMatchObject({ total: 0, blacklisted: 2 })
+    expect(browse(db, filters, 0, 0).items).toMatchObject([
+      { employer: 'BairesDev' },
+      { id: 23, employer: 'Anyone.AI', applied: true },
+    ])
   } finally {
     db.$client.close()
   }

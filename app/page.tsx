@@ -1,17 +1,20 @@
 'use client'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowDown, Eye, EyeOff, MapPin, RefreshCw, Undo2, X, Building2 } from 'lucide-react'
+import { ArrowDown, Flag, MapPin, RefreshCw, Undo2, X, Building2 } from 'lucide-react'
 import Link from 'next/link'
 import { defaults, pageSize, readFilters, serialize, type Filters } from '@/lib/filters'
 import type { Progress } from '@/lib/runner'
 import type { Results } from '@/lib/browse'
-import type { ReviewAction } from '@/lib/model'
-import { get, review, age, date, dateTime } from '@/components/client'
+import { BlacklistDialog } from '@/components/blacklist'
+import type { BlacklistChange } from '@/lib/blacklist'
+import { employerKey, type ReviewAction } from '@/lib/model'
+import { get, review, saveBlacklist, age, date, dateTime, platform } from '@/components/client'
 import { JobDetails, Mark } from '@/components/job'
 import { Toolbar } from '@/components/filters'
 import { Lookout } from '@/components/lookout'
 
 type Action = Exclude<ReviewAction, 'open'>
+const progressError = 'Could not check refresh progress.'
 const notices = {
   dismiss: { message: 'Job dismissed', undo: 'restore' },
   restore: { message: 'Job restored', undo: 'dismiss' },
@@ -31,6 +34,7 @@ export default function Jobs() {
   const [selected, select] = useState<{ id: number; top: number }>()
   const expandedRow = useRef<HTMLButtonElement>(null)
   const [notice, notify] = useState<{ id: number; action: Action }>()
+  const [blacklistDialog, manage] = useState<string>()
   const [error, fail] = useState('')
   const [revision, update] = useState(0)
   const since = useRef(0)
@@ -80,8 +84,9 @@ export default function Jobs() {
   const check = useCallback(async () => {
     try {
       progress(await get<Progress>('/api/sync'))
+      fail((current) => (current === progressError ? '' : current))
     } catch {
-      fail('Could not check refresh progress.')
+      fail(progressError)
     }
   }, [])
   useEffect(() => {
@@ -90,7 +95,7 @@ export default function Jobs() {
       if (!query) query = localStorage.getItem('findchamba.filters') ?? ''
       const key = 'findchamba.lastVisit'
       const now = Date.now()
-      // Keep a stable cutoff across reloads and the Sources page in this tab.
+      // Keep a stable cutoff across reloads and navigation in this tab.
       const previous = Number(localStorage.getItem(key))
       const session = Number(sessionStorage.getItem(key))
       const idle = now - previous > 30 * 60 * 1000
@@ -179,12 +184,17 @@ export default function Jobs() {
   async function toggle(id: number, action: Action, undo = false) {
     try {
       await review(id, action)
-      select((current) => (current?.id === id ? undefined : current))
+      if (action === 'dismiss' || action === 'restore')
+        select((current) => (current?.id === id ? undefined : current))
       notify(undo ? undefined : { id, action })
       update((n) => n + 1)
     } catch {
       fail('Could not save this change.')
     }
+  }
+  async function saveCompany(change: BlacklistChange) {
+    await saveBlacklist(change)
+    update((n) => n + 1)
   }
   const refreshButton = (
     <button
@@ -201,6 +211,19 @@ export default function Jobs() {
     return (
       <main className="jobs">
         <p className="loading">{error || loadError || 'Loading jobs…'}</p>
+        {(error || loadError) && (
+          <button
+            className="show-more"
+            onClick={() => {
+              fail('')
+              setLoadError('')
+              void check()
+              update((n) => n + 1)
+            }}
+          >
+            Retry
+          </button>
+        )}
       </main>
     )
   const first = !run && !data.available
@@ -220,11 +243,7 @@ export default function Jobs() {
     if (requestedMore) update((n) => n + 1)
     else setLimit(limit + pageSize)
   }
-  const showNew = data.fresh > 0 || filters.view === 'new'
-  const visibility = [
-    { key: 'showApplied', label: 'applied', count: data.applied },
-    { key: 'showDismissed', label: 'dismissed', count: data.hidden },
-  ] as const
+  const blacklist = new Map(data.blacklist.map((company) => [company.key, company]))
   return (
     <main className="jobs">
       <div className="title-row">
@@ -270,32 +289,11 @@ export default function Jobs() {
             )}
           </div>
         </div>
-        {!first && (
-          <div className="visibility">
-            {visibility.map(({ key, label, count }) => {
-              const shown = filters[key]
-              if (!count && !shown) return null
-              return (
-                <button
-                  key={key}
-                  className="hidden-jobs"
-                  aria-pressed={shown}
-                  onClick={() => change({ ...filters, [key]: !shown })}
-                >
-                  {shown ? <EyeOff size={15} /> : <Eye size={15} />}
-                  {shown ? 'Hide ' : 'Show '}
-                  {label}
-                  {count > 0 && ' (' + count.toLocaleString() + ')'}
-                </button>
-              )
-            })}
-          </div>
-        )}
         {!first && refreshButton}
       </div>
       {error && <p role="alert">{error}</p>}
       {loadError && !requestedMore && <p role="alert">{loadError}</p>}
-      <Toolbar filters={filters} set={change} results={data} />
+      <Toolbar filters={filters} set={change} results={data} showResults={!first} />
       {first ? (
         <section className="panel empty first">
           <Lookout />
@@ -305,17 +303,6 @@ export default function Jobs() {
         </section>
       ) : (
         <>
-          {showNew && (
-            <div className="summary">
-              <button
-                className={'new ' + (filters.view === 'new' ? 'on' : '')}
-                aria-pressed={filters.view === 'new'}
-                onClick={() => change({ ...filters, view: filters.view === 'new' ? 'all' : 'new' })}
-              >
-                {data.fresh} new since your last visit{filters.view === 'new' && <X size={14} />}
-              </button>
-            </div>
-          )}
           <section className="panel" ref={list}>
             {!data.total && (
               <div className="empty">
@@ -341,6 +328,7 @@ export default function Jobs() {
               </div>
             )}
             {data.items.map((item) => {
+              const entry = blacklist.get(employerKey(item.employer))
               const expanded = selected?.id === item.id
               const toggleDismissed = () => toggle(item.id, item.dismissed ? 'restore' : 'dismiss')
               const time = item.posted ?? item.discovered
@@ -369,6 +357,11 @@ export default function Jobs() {
                         </span>
                         <span className="meta">
                           <span>{item.employer}</span>
+                          {entry && (
+                            <span className="blacklisted" data-tooltip={entry.reason || undefined}>
+                              <Flag size={12} fill="currentColor" /> Blacklisted
+                            </span>
+                          )}
                           <span className="place">
                             <MapPin size={14} />
                             {(expanded ? item.location.join(' · ') : item.location[0]) ||
@@ -394,6 +387,7 @@ export default function Jobs() {
                             ? (item.posted ? 'Posted ' : 'Found ') + date(time)
                             : (item.posted ? '' : 'Found ') + age(time)}
                         </span>
+                        <span className="job-source">via {platform(item.board).source}</span>
                       </span>
                     </button>
                   </h2>
@@ -410,6 +404,14 @@ export default function Jobs() {
                       id={item.id}
                       board={item.board}
                       sourceKey={item.sourceKey}
+                      blacklistReason={entry?.reason}
+                      toggleBlacklist={() => {
+                        if (!entry) manage(item.employer)
+                        else
+                          void saveCompany({ action: 'remove', name: entry.name }).catch(() =>
+                            fail('Could not remove this company from your blacklist.'),
+                          )
+                      }}
                       hidden={item.dismissed}
                       toggle={toggleDismissed}
                       applied={item.applied}
@@ -430,6 +432,14 @@ export default function Jobs() {
             </button>
           )}
         </>
+      )}
+      {blacklistDialog !== undefined && (
+        <BlacklistDialog
+          initial={blacklistDialog}
+          entries={data.blacklist}
+          save={saveCompany}
+          close={() => manage(undefined)}
+        />
       )}
       {notice && (
         <div className="toast" role="status">

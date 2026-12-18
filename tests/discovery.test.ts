@@ -3,6 +3,7 @@ import { temporary } from './helpers'
 import { start, execute, progress } from '../lib/runner'
 import { detail, review } from '../lib/catalog'
 import { browse } from '../lib/browse'
+import { changeBlacklist } from '../lib/blacklist'
 import { defaults, type Filters } from '../lib/filters'
 import { openDatabase } from '../lib/db'
 import { type Company } from '../lib/model'
@@ -125,4 +126,67 @@ it('leaves legacy databases untouched and recovers an interrupted refresh on res
     reopened.$client.close()
   }
   expect(() => openDatabase(file)).toThrow('compatible')
+})
+
+it('filters current and future listings by normalized employer without changing job state', async () => {
+  const { db, file } = temporary()
+  const query = (filters: Partial<Filters> = {}) => browse(db, { ...defaults, ...filters }, 0, 0)
+  const company = { ...directory[0], name: 'Chelsea-Labs' }
+  await execute(db, start(db)!, async () => Response.json({ jobs: [job] }), [company])
+  expect(query()).toMatchObject({ total: 0, blacklisted: 1, facets: {} })
+  const shown = { showBlacklisted: true }
+  const { id, discovered } = query(shown).items[0]
+  expect(query(shown).facets.level).toEqual({ Junior: 1 })
+  expect(query({ country: 'DE' }).blacklisted).toBe(0)
+  review(db, id, 'dismiss')
+  expect(query(shown)).toMatchObject({ total: 0, hidden: 1, blacklisted: 0 })
+  expect(query({ showDismissed: true })).toMatchObject({ total: 0, blacklisted: 1 })
+  changeBlacklist(db, { action: 'remove', name: 'CHELSEA LABS' })
+  expect(query({ showDismissed: true }).items).toMatchObject([{ id, discovered, dismissed: true }])
+
+  changeBlacklist(db, { action: 'save', name: 'Example', reason: 'Sample reason' })
+  changeBlacklist(db, { action: 'save', name: 'EX.AMPLE', reason: 'Updated reason' })
+  const boards = [
+    { ...directory[0], name: 'Ex. ample', board: 'first' },
+    { ...directory[0], name: 'Example Plus', board: 'second', provider: 'ashby' as const },
+  ]
+  db.$client.exec('UPDATE provider SET next_request=0')
+  await execute(
+    db,
+    start(db)!,
+    async (url) =>
+      Response.json({
+        jobs: String(url).includes('ashby')
+          ? [{ id: 'other', title: 'Backend Engineer', jobUrl: 'https://example.org/jobs/4' }]
+          : [jobs[1]],
+      }),
+    boards,
+  )
+  expect(query()).toMatchObject({ total: 1, blacklisted: 1, items: [{ employer: 'Example Plus' }] })
+  const rename = { action: 'rename', name: 'Example' } as const
+  expect(changeBlacklist(db, { ...rename, newName: 'PAV.AGO' })).toBe(false)
+  expect(changeBlacklist(db, { ...rename, newName: 'Example Plus' })).toBe(true)
+  expect(query()).toMatchObject({ total: 1, blacklisted: 1, items: [{ employer: 'Ex. ample' }] })
+  expect(query().blacklist).toContainEqual({
+    key: 'exampleplus',
+    name: 'Example Plus',
+    reason: 'Updated reason',
+  })
+  changeBlacklist(db, { action: 'reason', name: 'Example Plus', reason: 'New reason' })
+  changeBlacklist(db, { action: 'rename', name: 'Example Plus', newName: 'Example+' })
+  db.$client.close()
+  const reopened = openDatabase(file)
+  try {
+    const results = browse(reopened, { ...defaults, showDismissed: true }, 0, 0)
+    expect(results).toMatchObject({ total: 2, blacklisted: 1 })
+    expect(results.blacklist).toEqual([
+      { key: 'anyoneai', name: 'Anyone AI', reason: '' },
+      { key: 'bairesdev', name: 'BairesDev', reason: '' },
+      { key: 'example', name: 'Example+', reason: 'New reason' },
+      { key: 'pasito', name: 'Pasito', reason: '' },
+      { key: 'pavago', name: 'Pavago', reason: '' },
+    ])
+  } finally {
+    reopened.$client.close()
+  }
 })

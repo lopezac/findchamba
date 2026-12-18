@@ -4,6 +4,7 @@ import {
   ChartNoAxesColumn,
   CodeXml,
   ChevronDown,
+  Eye,
   Globe2,
   CalendarDays,
   Laptop,
@@ -13,7 +14,7 @@ import {
   ArrowDownWideNarrow,
 } from 'lucide-react'
 import { countryNames } from '@/lib/model'
-import { defaults, groups, orders, periods, titles, type Filters } from '@/lib/filters'
+import { defaults, groups, orders, periodKeys, periods, titles, type Filters } from '@/lib/filters'
 import type { Results } from '@/lib/browse'
 
 const icons = {
@@ -64,10 +65,10 @@ const base = {
   skill: [],
 }
 type Key = keyof typeof titles
-type Dropdown = Key | 'order'
-type Props = { filters: Filters; set: (f: Filters) => void; results: Results }
+type Dropdown = Key | 'order' | 'visibility'
+type Props = { filters: Filters; set: (f: Filters) => void; results: Results; showResults: boolean }
 
-export function Toolbar({ filters: f, set, results }: Props) {
+export function Toolbar({ filters: f, set, results, showResults }: Props) {
   const [open, show] = useState<Dropdown | null>(null)
   const [search, find] = useState('')
   const [expanded, expand] = useState(false)
@@ -122,7 +123,7 @@ export function Toolbar({ filters: f, set, results }: Props) {
       k === 'country'
         ? ['', ...countryOptions]
         : k === 'posted'
-          ? ['', '12', '24', 'yesterday', '48', '168', '720']
+          ? periodKeys
           : [
               ...new Set<string>([
                 ...base[k],
@@ -141,6 +142,8 @@ export function Toolbar({ filters: f, set, results }: Props) {
     const options = keys.filter((v) => label(v).toLowerCase().includes(search.trim().toLowerCase()))
     const unknown =
       k === 'country' ? f.unknownCountry : k === 'posted' ? f.unknownDate : f[k].includes('Unknown')
+    const title =
+      k === 'country' ? label(f.country) : k === 'posted' && f.posted ? label(f.posted) : titles[k]
     const active = open === k
     const canClearCountry = k === 'country' && !!f.country
     return (
@@ -148,11 +151,12 @@ export function Toolbar({ filters: f, set, results }: Props) {
         <button
           type="button"
           className={'filter ' + (selected ? 'selected' : '')}
+          aria-label={k === 'posted' && f.posted ? `Posted ${title.toLowerCase()}` : undefined}
           aria-expanded={active}
           onClick={(e) => toggle(k, e.currentTarget)}
         >
           <Icon size={16} />
-          <span>{k === 'country' ? (countryNames[f.country] ?? 'All countries') : titles[k]}</span>
+          <span>{title}</span>
           {multi && !!selected && <b>{selected}</b>}
           {!canClearCountry && <ChevronDown size={14} />}
         </button>
@@ -226,28 +230,16 @@ export function Toolbar({ filters: f, set, results }: Props) {
       </div>
     )
   }
-  const chips = [
-    ...groups.flatMap((k) =>
-      f[k].map((v, i) => ({
-        key: k,
-        label: v === 'Unknown' ? 'Unknown ' + titles[k].toLowerCase() : v,
-        remove: () => change(k, v),
-        join: i ? 'or' : 'and',
-      })),
-    ),
-    ...(f.posted
-      ? [
-          {
-            key: 'posted',
-            label: periods[f.posted],
-            remove: () => change('posted', ''),
-            join: 'and',
-          },
-        ]
-      : []),
-  ]
+  const filterCount = groups.reduce((count, k) => count + f[k].length, f.posted ? 1 : 0)
+  const visibility = [
+    { key: 'hideApplied', label: 'Hide applied', count: results.applied },
+    { key: 'showDismissed', label: 'Show dismissed', count: results.hidden },
+    { key: 'showBlacklisted', label: 'Show blacklisted', count: results.blacklisted },
+  ] as const
+  const activeVisibility = visibility.filter(({ key }) => f[key]).length
+  const onlyNew = f.view === 'new'
   return (
-    <div>
+    <>
       <div className="toolbar">
         {dropdown('country')}
         <button
@@ -256,69 +248,117 @@ export function Toolbar({ filters: f, set, results }: Props) {
           onClick={() => expand(!expanded)}
         >
           <SlidersHorizontal size={16} />
-          Filters{chips.length > 0 && <b>{chips.length}</b>}
+          Filters{filterCount > 0 && <b>{filterCount}</b>}
         </button>
         <div className={'more-filters ' + (expanded ? 'expanded' : '')}>
           {groups.map(dropdown)}
           {dropdown('posted')}
-        </div>
-        <div className={'dropdown order' + (open === 'order' ? ' current' : '')}>
-          <button
-            type="button"
-            className="filter"
-            aria-label={'Sort jobs by ' + orders[f.order]}
-            aria-expanded={open === 'order'}
-            onClick={(e) => toggle('order', e.currentTarget)}
-          >
-            <ArrowDownWideNarrow size={16} />
-            <span>{orders[f.order]}</span>
-            <ChevronDown size={14} />
-          </button>
-          {open === 'order' && (
-            <div className="menu">
-              <div className="options" role="radiogroup" aria-label="Sort jobs">
-                {(Object.keys(orders) as Filters['order'][]).map((order) => (
-                  <label key={order}>
-                    <input
-                      type="radio"
-                      name="order"
-                      autoFocus={order === f.order}
-                      checked={order === f.order}
-                      onChange={() => sortBy(order)}
-                      onClick={() => {
-                        if (order === f.order) sortBy(order)
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') sortBy(order)
-                      }}
-                    />
-                    {orders[order]}
-                  </label>
-                ))}
-              </div>
-            </div>
+          {filterCount > 0 && (
+            <button
+              type="button"
+              className="text"
+              onClick={() =>
+                set({
+                  ...defaults,
+                  order: f.order,
+                  view: f.view,
+                  hideApplied: f.hideApplied,
+                  showDismissed: f.showDismissed,
+                  showBlacklisted: f.showBlacklisted,
+                })
+              }
+            >
+              Clear all
+            </button>
           )}
         </div>
       </div>
-      {chips.length > 0 && (
-        <div className="chips">
-          {chips.map((c, i) => (
-            <span key={c.key + c.label}>
-              {i > 0 && <small>{c.join}</small>}
-              <button onClick={c.remove}>
-                {c.label}
-                <X size={13} />
+      {showResults && (
+        <div className="summary">
+          {(results.fresh > 0 || onlyNew) && (
+            <button
+              className={'new ' + (onlyNew ? 'on' : '')}
+              aria-pressed={onlyNew}
+              aria-label={results.fresh.toLocaleString() + ' new since your last visit'}
+              onClick={() => set({ ...f, view: onlyNew ? 'all' : 'new' })}
+            >
+              <span>
+                {results.fresh.toLocaleString()} new
+                <span className="visit"> since your last visit</span>
+              </span>
+              {onlyNew && <X size={14} />}
+            </button>
+          )}
+          <div className="result-controls">
+            <div className={'dropdown visibility' + (open === 'visibility' ? ' current' : '')}>
+              <button
+                className={activeVisibility ? 'filter selected' : 'filter'}
+                aria-expanded={open === 'visibility'}
+                onClick={(e) => toggle('visibility', e.currentTarget)}
+              >
+                <Eye size={16} />
+                Visibility
+                {!!activeVisibility && <b>{activeVisibility}</b>}
+                <ChevronDown size={14} />
               </button>
-            </span>
-          ))}
-          <button
-            className="text"
-            onClick={() => set({ ...defaults, order: f.order, view: f.view })}
-          >
-            Clear all
-          </button>
+              {open === 'visibility' && (
+                <div className="menu" role="group" aria-label="Job visibility">
+                  <div className="options">
+                    {visibility.map(({ key, label, count }) => (
+                      <label key={key}>
+                        <input
+                          type="checkbox"
+                          checked={f[key]}
+                          onChange={() => set({ ...f, [key]: !f[key] })}
+                        />
+                        {label}
+                        <small>{count.toLocaleString()}</small>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+            <div className={'dropdown order' + (open === 'order' ? ' current' : '')}>
+              <button
+                type="button"
+                className="filter"
+                aria-label={'Sort jobs by ' + orders[f.order]}
+                aria-expanded={open === 'order'}
+                onClick={(e) => toggle('order', e.currentTarget)}
+              >
+                <ArrowDownWideNarrow size={16} />
+                <span>{orders[f.order]}</span>
+                <ChevronDown size={14} />
+              </button>
+              {open === 'order' && (
+                <div className="menu">
+                  <div className="options" role="radiogroup" aria-label="Sort jobs">
+                    {(Object.keys(orders) as Filters['order'][]).map((order) => (
+                      <label key={order}>
+                        <input
+                          type="radio"
+                          name="order"
+                          autoFocus={order === f.order}
+                          checked={order === f.order}
+                          onChange={() => sortBy(order)}
+                          onClick={() => {
+                            if (order === f.order) sortBy(order)
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') sortBy(order)
+                          }}
+                        />
+                        {orders[order]}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       )}
-    </div>
+    </>
   )
 }

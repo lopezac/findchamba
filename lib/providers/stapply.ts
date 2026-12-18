@@ -10,7 +10,6 @@ import { downloadPath, type DB } from '../db'
 import {
   boardKey,
   InputError,
-  isBlocked,
   link,
   snapshotBoard,
   snapshotPlatforms,
@@ -298,7 +297,6 @@ async function importSnapshot(
       invalid++
       continue
     }
-    if (isBlocked(row.company) || isBlocked(row.url) || isBlocked(row.apply_url ?? '')) continue
     const key = 'id:' + row.global_id
     if (row.is_stale) {
       // A failed upstream board check cannot establish withdrawal.

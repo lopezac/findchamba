@@ -1,5 +1,7 @@
 import type { DB } from './db'
-import { groups, periods, pageSize, type Filters, type Group } from './filters'
+import { blacklist } from './blacklist'
+import { employerKey } from './model'
+import { groups, periodKeys, pageSize, type Filters, type Group } from './filters'
 import type { Card, Facts } from './catalog'
 import { eligible } from './location'
 import { hour } from './providers/shared'
@@ -13,6 +15,7 @@ type Match = {
   posted: number | null
 }
 type Row = Match & {
+  employer: string
   expires: number | null
   roles: string
   levels: string
@@ -57,7 +60,7 @@ function searchRows(db: DB) {
     .prepare(
       `
     SELECT l.job_id AS id,j.discovered,j.dismissed,j.applied,l.board,l.source_key AS sourceKey,
-      l.seen,l.expires,l.posted,l.roles,l.levels,l.skills,l.mode,l.geo
+      l.seen,l.expires,l.posted,l.roles,l.levels,l.skills,l.mode,l.geo,l.employer
     FROM ${changed} search_listing l CROSS JOIN job j ON j.id=l.job_id ${condition}`,
     )
     .iterate() as Iterable<Row>
@@ -78,6 +81,7 @@ function searchRows(db: DB) {
       expires: row.expires,
       sourceKey: row.sourceKey,
       board: intern(row.board),
+      employer: intern(employerKey(row.employer)),
       geo: intern(row.geo),
       roles: intern(row.roles),
       levels: intern(row.levels),
@@ -94,16 +98,10 @@ function searchRows(db: DB) {
 }
 
 export function browse(db: DB, filters: Filters, since: number, offset: number, limit = pageSize) {
+  const companies = blacklist(db)
+  const excluded = new Set(companies.map((company) => company.key))
   const now = Date.now()
-  const yesterday = new Date(now)
-  yesterday.setDate(yesterday.getDate() - 1)
-  yesterday.setHours(0, 0, 0, 0)
-  const cutoffs = Object.entries(periods)
-    .filter(([key]) => key)
-    .map(
-      ([key]) =>
-        [key, key === 'yesterday' ? yesterday.getTime() : now - Number(key) * hour] as const,
-    )
+  const cutoffs = periodKeys.filter(Boolean).map((key) => [key, now - Number(key) * hour] as const)
   const cutoff = cutoffs.find(([key]) => key === filters.posted)?.[1]
   const conn = db.$client
   const first = conn.prepare('SELECT finished FROM refresh WHERE id=1').pluck().get() as
@@ -135,8 +133,9 @@ export function browse(db: DB, filters: Filters, since: number, offset: number, 
   let available = 0,
     hidden = 0,
     applied = 0,
+    blacklisted = 0,
     fresh = 0
-  let lastHidden, lastApplied, lastFresh
+  let lastHidden, lastApplied, lastBlacklisted, lastFresh
   for (const listings of searchRows(db))
     for (const row of listings) {
       if (row.expires !== null && row.expires <= now) continue
@@ -169,19 +168,26 @@ export function browse(db: DB, filters: Filters, since: number, offset: number, 
         if (filters[group].length && !options[group].some((v) => filters[group].includes(v)))
           misses.push(group)
       }
-      if (row.dismissed || row.applied) {
-        if (!misses.length) {
-          if (row.dismissed && lastHidden !== row.id) {
-            hidden++
-            lastHidden = row.id
-          }
-          if (row.applied && lastApplied !== row.id) {
-            applied++
-            lastApplied = row.id
-          }
+      const flagged = excluded.has(row.employer)
+      const hideDismissed = row.dismissed && !filters.showDismissed
+      const hideApplied = row.applied && filters.hideApplied
+      if (!misses.length && (!flagged || filters.showBlacklisted)) {
+        if (row.dismissed && !hideApplied && lastHidden !== row.id) {
+          hidden++
+          lastHidden = row.id
         }
-        if (!(row.dismissed && filters.showDismissed) && !(row.applied && filters.showApplied))
-          continue
+        if (row.applied && !hideDismissed && lastApplied !== row.id) {
+          applied++
+          lastApplied = row.id
+        }
+      }
+      if (hideDismissed || hideApplied) continue
+      if (flagged) {
+        if (!misses.length && lastBlacklisted !== row.id) {
+          blacklisted++
+          lastBlacklisted = row.id
+        }
+        if (!filters.showBlacklisted) continue
       }
       if (!misses.length && isNew && lastFresh !== row.id) {
         fresh++
@@ -247,6 +253,16 @@ export function browse(db: DB, filters: Filters, since: number, offset: number, 
         fresh: discovered > boundary,
       } satisfies Card & { fresh: boolean }
     })
-  return { items, total: results.length, available, fresh, hidden, applied, facets }
+  return {
+    items,
+    total: results.length,
+    available,
+    fresh,
+    hidden,
+    applied,
+    blacklisted,
+    blacklist: companies,
+    facets,
+  }
 }
 export type Results = ReturnType<typeof browse>

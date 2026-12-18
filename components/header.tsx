@@ -1,6 +1,6 @@
 'use client'
 import Link from 'next/link'
-import { Layers, Moon, Sun } from 'lucide-react'
+import { Flag, Layers, Moon, Sun } from 'lucide-react'
 import { usePathname } from 'next/navigation'
 export function Header() {
   const path = usePathname()
@@ -19,7 +19,15 @@ export function Header() {
           FindChamba
         </Link>
         <Link
-          className="source-link"
+          className="nav-link"
+          aria-current={path === '/blacklist' ? 'page' : undefined}
+          href="/blacklist"
+        >
+          <Flag size={17} />
+          Blacklist
+        </Link>
+        <Link
+          className="nav-link"
           aria-current={path === '/sources' ? 'page' : undefined}
           href="/sources"
         >
